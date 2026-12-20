@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 288" width="400" height="288" fill="none">
+  <defs>
+    <filter id="shadowSoft" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#7C3AED" flood-opacity="0.08"/>
+    </filter>
+    <filter id="shadowSm" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#7C3AED" flood-opacity="0.07"/>
+    </filter>
+    <filter id="glowBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <filter id="glowSm" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <linearGradient id="vc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="vcH" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="cv" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="vcSoft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0.20"/>
+    </linearGradient>
+    <linearGradient id="vcRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="bgIce" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+
+  </defs>
+  <rect width="400" height="288" rx="18" fill="url(#bgIce)"/>
+
+  <ellipse cx="200" cy="138" rx="90" ry="62" fill="url(#vcSoft)" filter="url(#glowBlur)"/>
+  <!-- Side depth cards -->
+  <g filter="url(#shadowSm)">
+    <rect x="58" y="96" width="72" height="96" rx="14" fill="#FFFFFF" fill-opacity="0.86" stroke="#A78BFA" stroke-width="1"/>
+    <rect x="270" y="96" width="72" height="96" rx="14" fill="#FFFFFF" fill-opacity="0.86" stroke="#A78BFA" stroke-width="1"/>
+  </g>
+  <!-- Main viewport frame -->
+  <g filter="url(#shadowSoft)">
+    <rect x="96" y="70" width="208" height="148" rx="22" fill="#FFFFFF" fill-opacity="0.92" stroke="url(#vcRim)" stroke-width="2.2"/>
+  </g>
+  <!-- Subtle upward spotlight cone -->
+  <polygon points="200,206 146,96 254,96" fill="url(#vcSoft)"/>
+  <!-- Top center shield badge -->
+  <g filter="url(#shadowSoft)">
+    <rect x="166" y="42" width="68" height="68" rx="18" fill="#FFFFFF" stroke="url(#vcRim)" stroke-width="1.4"/>
+  </g>
+  <path d="M200 57L218 64.5V77C218 87.5 210.4 95.8 200 99C189.6 95.8 182 87.5 182 77V64.5L200 57Z" stroke="url(#vc)" stroke-width="2.8" fill="url(#vcSoft)" stroke-linejoin="round"/>
+  <path d="M192.5 77.5L197.5 82.5L208 71.5" stroke="url(#vc)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Bottom control dial -->
+  <g filter="url(#shadowSoft)">
+    <circle cx="200" cy="218" r="21" fill="#FFFFFF" stroke="#A78BFA" stroke-width="1.2"/>
+  </g>
+  <circle cx="200" cy="218" r="9.5" stroke="url(#vc)" stroke-width="2.4" fill="#F8FAFC"/>
+
+</svg>
+
