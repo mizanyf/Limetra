@@ -20,53 +20,53 @@ const STEPS: Step[] = [
   {
     id: 1,
     number: '01',
-    tag: 'NEGOTIATING',
-    title: 'AI Bernegosiasi di Batas CPE',
-    description: 'Negosiasi otomatis berjalan presisi di dalam koridor anggaran dan target CPE.',
-    chip: 'AI Active — Negosiasi Batas CPE',
+    tag: 'Negosiasi',
+    title: 'AI menawar sesuai batas budget',
+    description: 'Penawaran awal ke kreator berjalan otomatis di dalam batas harga yang sudah Anda atur.',
+    chip: 'AI Aktif',
     color: {
       text: '#4338CA',
-      bg: '#E0E7FF',
-      border: '#818CF8',
+      bg: '#EEF2FF',
+      border: '#C7D2FE',
     },
   },
   {
     id: 2,
     number: '02',
-    tag: 'PENDING_APPROVAL',
-    title: 'Menunggu Otorisasi HITL',
-    description: 'Hasil negosiasi masuk antrean tinjauan untuk persetujuan manual Brand.',
-    chip: 'Pending — Menunggu Otorisasi Brand',
+    tag: 'Menunggu Persetujuan',
+    title: 'Masuk antrean tinjauan tim',
+    description: 'Hasil negosiasi dikirim ke dashboard agar bisa diperiksa langsung oleh manajer brand.',
+    chip: 'Menunggu Tinjauan',
     color: {
       text: '#B45309',
-      bg: '#FEF3C7',
-      border: '#FBBF24',
+      bg: '#FFFBEB',
+      border: '#FDE68A',
     },
   },
   {
     id: 3,
     number: '03',
-    tag: 'AGREED',
-    title: 'Disahkan Manual Campaign Manager',
-    description: 'Kesepakatan resmi dikunci setelah diverifikasi langsung oleh manusia.',
-    chip: 'Handoff — Otorisasi Manual',
+    tag: 'Disetujui',
+    title: 'Disahkan secara manual oleh tim',
+    description: 'Kesepakatan resmi dikunci hanya setelah tim Anda mengeklik setuju.',
+    chip: 'Persetujuan Manual',
     color: {
       text: '#047857',
-      bg: '#D1FAE5',
-      border: '#34D399',
+      bg: '#ECFDF5',
+      border: '#A7F3D0',
     },
   },
   {
     id: 4,
     number: '04',
-    tag: 'AUDIT SUMMARY PDF',
-    title: 'Kontrak Final & Bukti Guardrail',
-    description: 'Kontrak final terbit otomatis bersama sertifikat audit guardrail lengkap.',
-    chip: 'Final — PDF Audit Terbit',
+    tag: 'Kontrak & Ringkasan',
+    title: 'Dokumen final siap diunduh',
+    description: 'Kontrak kerja sama terbit bersama ringkasan riwayat pengecekan anggaran.',
+    chip: 'PDF Terbit',
     color: {
-      text: '#7C3AED',
-      bg: '#EDE9FE',
-      border: '#A78BFA',
+      text: '#6D28D9',
+      bg: '#F5F3FF',
+      border: '#DDD6FE',
     },
   },
 ];
@@ -98,19 +98,16 @@ export default function VerticalStepperTimeline() {
   }, []);
 
   return (
-    <section className="bg-white relative">
+    <section id="cara-kerja" className="bg-white relative scroll-mt-20 border-t border-slate-100">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-24 lg:py-28">
         <div className="text-center mb-14">
-          <div className="inline-flex flex-col items-center gap-3 mb-6">
-            <span className="text-xs font-semibold tracking-[0.2em] text-slate-500 uppercase">
-              ALUR KONTRAK &amp; AUDIT DETERMINISTIK
-            </span>
-            <span className="h-[1.5px] w-24 bg-gradient-to-r from-[#818CF8] to-[#06B6D4]" />
-          </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-slate-900">
-            Alur Negosiasi, Otorisasi,
+          <p className="mb-3 text-xs font-medium tracking-[0.14em] text-slate-500 uppercase">
+            Alur Kerja
+          </p>
+          <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-semibold tracking-[-0.02em] leading-[1.15] text-slate-900">
+            Dari negosiasi awal hingga
             <br />
-            hingga Kontrak Final
+            kontrak siap tanda tangan
           </h2>
         </div>
 
@@ -198,12 +195,12 @@ export default function VerticalStepperTimeline() {
                     <p className="text-slate-600 leading-relaxed mb-6">
                       {step.description}
                     </p>
-                    <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
-                      <div className="flex items-center justify-center h-40">
+                    <div className="bg-white rounded-2xl p-6 border border-slate-100">
+                      <div className="flex items-center justify-center h-52 sm:h-60">
                         <img
                           src={`/images/flow-${step.id}-${
                             step.id === 1 ? 'negotiating' : step.id === 2 ? 'approval' : step.id === 3 ? 'agreed' : 'audit-pdf'
-                          }.svg`}
+                          }.png`}
                           alt={step.title}
                           className="max-h-full max-w-full object-contain"
                         />
@@ -214,6 +211,39 @@ export default function VerticalStepperTimeline() {
               ))}
             </div>
           </div>
+        </div>
+
+        <div className="mt-12 rounded-2xl border border-slate-200 bg-white grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 overflow-hidden">
+          {[
+            {
+              img: '/images/util-contract-pdf.png',
+              title: 'Kontrak & Ringkasan PDF',
+              desc: 'Unduh hasil kesepakatan lengkap beserta bukti pengecekan anggaran.',
+            },
+            {
+              img: '/images/util-sandbox-reset.png',
+              title: 'Data Simulasi Siap Reset',
+              desc: 'Uji coba skenario negosiasi dan kembalikan data demo ke awal kapan saja.',
+            },
+          ].map((item, idx) => (
+            <div key={idx} className="p-6 flex items-center gap-5">
+              <div className="w-14 h-14 shrink-0 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden p-1.5">
+                <img
+                  src={item.img}
+                  alt={item.title}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                  {item.title}
+                </h3>
+                <p className="text-sm text-slate-600 mt-0.5 leading-relaxed">
+                  {item.desc}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </section>

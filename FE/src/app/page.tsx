@@ -1,42 +1,62 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, Play, X } from 'lucide-react';
 import VerticalStepperTimeline from '@/components/timeline/VerticalStepperTimeline';
+import HeroThreeScene from '@/components/hero/HeroThreeScene';
 
-type NavKey = 'beranda' | 'mekanisme' | 'guardrail' | 'ekosistem' | 'alur';
+type NavKey = 'fitur' | 'keamanan' | 'peran' | 'cara-kerja';
 
 const SECTION_LINKS: { key: NavKey; label: string; href: string }[] = [
-  { key: 'beranda', label: 'Beranda', href: '#beranda' },
-  { key: 'mekanisme', label: 'Mekanisme', href: '#mekanisme' },
-  { key: 'guardrail', label: 'Guardrail AI', href: '#guardrail' },
-  { key: 'ekosistem', label: 'Ekosistem', href: '#ekosistem' },
-  { key: 'alur', label: 'Alur Kontrak', href: '#alur' },
+  { key: 'fitur', label: 'Fitur', href: '#fitur' },
+  { key: 'keamanan', label: 'Keamanan', href: '#keamanan' },
+  { key: 'peran', label: 'Peran', href: '#peran' },
+  { key: 'cara-kerja', label: 'Cara Kerja', href: '#cara-kerja' },
 ];
 
 export default function LandingPage() {
-  const [activeKey, setActiveKey] = useState<NavKey>('beranda');
+  const [activeKey, setActiveKey] = useState<NavKey | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [heroScroll, setHeroScroll] = useState(0);
 
   useEffect(() => {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId: number | null = null;
+
     const handleScroll = () => {
-      const sections = ['beranda', 'mekanisme', 'guardrail', 'ekosistem', 'alur'] as NavKey[];
+      const sections = ['fitur', 'keamanan', 'peran', 'cara-kerja'] as NavKey[];
+      let current: NavKey | null = null;
       for (const section of sections) {
         const el = document.getElementById(section);
         if (el) {
           const rect = el.getBoundingClientRect();
           if (rect.top <= 100 && rect.bottom > 100) {
-            setActiveKey(section);
+            current = section;
             break;
           }
         }
       }
+      setActiveKey(current);
       setScrolled(window.scrollY > 10);
+
+      if (!prefersReducedMotion) {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          const hero = document.getElementById('beranda');
+          const height = hero?.offsetHeight || 800;
+          const progress = Math.min(Math.max(window.scrollY / height, 0), 1);
+          setHeroScroll(progress);
+        });
+      }
     };
 
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -65,32 +85,34 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-full bg-[#090514] text-text-main font-sans">
-      <header className="sticky top-0 z-40 border-b border-transparent bg-[#090514]/80 backdrop-blur-md">
-        <div className="mx-auto flex h-18 max-w-[1264px] items-center justify-between px-4 sm:px-6 lg:px-8">
+      <header
+        className={`sticky top-0 z-40 border-b backdrop-blur-md transition-colors duration-200 ${
+          scrolled
+            ? 'border-white/10 bg-[#090514]/90'
+            : 'border-transparent bg-[#090514]/60'
+        }`}
+      >
+        <div className="relative mx-auto flex h-18 max-w-[1264px] items-center justify-between px-4 sm:px-6 lg:px-8">
           <a
-            href="#beranda"
+            href="#"
             onClick={(e) => {
               e.preventDefault();
-              handleNavClick('#beranda');
-              setActiveKey('beranda');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setMobileOpen(false);
             }}
-            className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
+            aria-label="Limetra"
+            className="inline-flex h-12 md:h-14 items-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
           >
             <img
               src="/LogoLimetra.png"
               alt="Limetra"
-              width={34}
-              height={34}
-              className="h-[34px] w-[34px] shrink-0 object-contain"
+              className="h-[72px] md:h-[88px] w-auto max-w-none shrink-0 object-contain"
             />
-            <span className="text-xl font-bold tracking-tight text-white">
-              Limetra
-            </span>
           </a>
 
           <nav
             aria-label="Navigasi utama"
-            className="hidden items-center gap-8 md:flex"
+            className="hidden items-center gap-8 md:flex md:absolute md:left-1/2 md:-translate-x-1/2"
           >
             {SECTION_LINKS.map((item) => {
               const isActive = activeKey === item.key;
@@ -110,34 +132,30 @@ export default function LandingPage() {
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-0 right-0 -bottom-1 h-[2.5px] bg-gradient-to-r from-[#8B5CF6] to-[#2DD4BF]"
+                      className="absolute left-0 right-0 bottom-0.5 h-[2px] rounded-full bg-white"
                     />
                   )}
                 </a>
               );
             })}
+            <a
+              href="/tentang-kami"
+              className="relative py-2 text-[13px] font-medium text-slate-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
+            >
+              Tentang Kami
+            </a>
           </nav>
 
-          <div className="hidden items-center gap-5 md:flex">
+          <div className="hidden items-center md:flex">
             <a
-              href="#alur"
+              href="#cara-kerja"
               onClick={(e) => {
                 e.preventDefault();
-                handleNavClick('#alur');
-              }}
-              className="text-[13px] font-medium text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
-            >
-              Masuk
-            </a>
-            <a
-              href="#alur"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('#alur');
+                handleNavClick('#cara-kerja');
               }}
               className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-white px-5 text-[13px] font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2DD4BF]"
             >
-              Buka Dashboard
+              Masuk
             </a>
           </div>
 
@@ -185,34 +203,31 @@ export default function LandingPage() {
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className="h-1 w-6 bg-gradient-to-r from-[#8B5CF6] to-[#2DD4BF]"
+                        className="h-1 w-6 rounded-full bg-white"
                       />
                     )}
                   </a>
                 );
               })}
+              <a
+                href="/tentang-kami"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:text-white"
+              >
+                <span>Tentang Kami</span>
+              </a>
             </nav>
 
-            <div className="mt-4 flex flex-col gap-2.5 border-t border-white/10 pt-4">
+            <div className="mt-4 border-t border-white/10 pt-4">
               <a
-                href="#alur"
+                href="#cara-kerja"
                 onClick={(e) => {
                   e.preventDefault();
-                  handleNavClick('#alur');
+                  handleNavClick('#cara-kerja');
                 }}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white"
+                className="flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 text-sm font-bold text-[#0F172A]"
               >
                 Masuk
-              </a>
-              <a
-                href="#alur"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNavClick('#alur');
-                }}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-white px-4 text-sm font-bold text-[#0F172A]"
-              >
-                Buka Dashboard
               </a>
             </div>
           </div>
@@ -222,245 +237,161 @@ export default function LandingPage() {
       <main>
         <section
           id="beranda"
-          className="bg-hero relative overflow-hidden pt-8 pb-20 sm:pt-12 sm:pb-28 lg:pt-16 lg:pb-36"
+          className="bg-hero relative overflow-x-clip pt-8 pb-24 sm:pt-12 sm:pb-32 lg:pt-14 lg:pb-40 scroll-mt-20"
         >
-          <div className="mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
-              <div className="mb-6 inline-flex flex-col items-center gap-3">
-                <span className="text-[11px] font-semibold tracking-[0.2em] text-white">
-                  GUARDRAIL DETERMINISTIK HITL
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="h-[1.5px] w-72 max-w-full bg-gradient-to-r from-[#7C3AED] to-[#06B6D4]"
-                />
-              </div>
-
-              <h1 className="mb-6 text-4xl sm:text-5xl lg:text-6xl font-bold text-white leading-tight">
-                Negosiasi Kreator Skala Besar,
-                <br />
-                Tetap di Kendali Manusia.
-              </h1>
-
-              <p className="mb-12 text-base sm:text-lg text-slate-200 max-w-3xl mx-auto leading-relaxed">
-                Limetra mengunci batas anggaran di lapisan deterministik, memastikan
-                setiap penawaran AI selalu berada di bawah plafon internal.
+          <HeroThreeScene scrollProgress={heroScroll} />
+          <div className="relative z-10 mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8">
+            <div
+              className="relative z-0 mb-12 sm:mb-14 text-center will-change-transform"
+              style={{
+                transform: `translate3d(0, ${heroScroll * 180}px, 0)`,
+                opacity: Math.max(1 - heroScroll * 3.2, 0),
+                pointerEvents: heroScroll > 0.25 ? 'none' : 'auto',
+              }}
+            >
+              <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
+                Untuk tim brand &amp; agensi
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-4 justify-center mb-24">
+              <h1 className="mb-5 text-4xl sm:text-5xl lg:text-[56px] font-semibold text-white leading-[1.1] tracking-[-0.025em]">
+                Deal kreator lebih cepat,
+                <br />
+                anggaran tetap aman
+              </h1>
+
+              <p className="mb-9 text-base sm:text-lg text-slate-300 max-w-xl mx-auto leading-relaxed">
+                Tidak perlu lagi balas chat rate card satu per satu. Biarkan
+                Limetra menegosiasikan penawaran sesuai batas yang Anda tentukan.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-6">
                 <a
-                  href="#alur"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleNavClick('#alur');
-                  }}
-                  className="inline-flex items-center justify-center rounded-2xl bg-white px-8 py-3.5 text-base font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2DD4BF]"
+                  href="/daftar"
+                  className="inline-flex items-center justify-center rounded-xl bg-white px-7 py-3 text-sm sm:text-[15px] font-semibold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090514]"
                 >
-                  Masuk Demo Brand
+                  Coba Demo
                 </a>
                 <a
-                  href="#alur"
+                  href="#cara-kerja"
                   onClick={(e) => {
                     e.preventDefault();
-                    handleNavClick('#alur');
+                    handleNavClick('#cara-kerja');
                   }}
-                  className="inline-flex items-center justify-center rounded-2xl border-2 border-[#7C3AED] px-8 py-3.5 text-base font-bold text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2DD4BF]"
+                  className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] font-medium text-slate-200 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-4 focus-visible:ring-offset-[#090514] rounded-md"
                 >
-                  Simulasi Portal Kreator
+                  Lihat cara kerja <span aria-hidden="true">→</span>
                 </a>
               </div>
             </div>
 
-            <div className="relative h-[380px] sm:h-[450px] lg:h-[420px] mb-8">
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-full max-w-2xl rounded-3xl border border-slate-200/50 bg-white/70 backdrop-blur-2xl px-6 sm:px-8 py-8 shadow-2xl">
-                  <div className="mb-8 pb-6 border-b border-slate-200/60">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-semibold tracking-[0.15em] text-[#6D28D9] mb-1">
-                          @kreator / Kalibrasi CPE
-                        </p>
-                        <p className="text-xs text-[#475569]">
-                          Penawaran tervalidasi di bawah batas plafon internal
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-semibold tracking-[0.15em] text-[#6D28D9]">
-                          CPE Terkendali
-                        </p>
-                      </div>
-                    </div>
-                    <div
-                      aria-hidden="true"
-                      className="mt-6 h-2.5 w-full rounded-full bg-gradient-to-r from-[#6D28D9] to-[#14B8A6]"
-                    />
+            <div
+              className="relative z-10 mx-auto max-w-4xl will-change-transform"
+              style={{
+                transform: `translate3d(0, ${heroScroll * -56}px, 0) scale(${1 - heroScroll * 0.03})`,
+              }}
+            >
+              <div
+                role="region"
+                aria-label="Placeholder video demo Limetra"
+                className="group relative aspect-video w-full overflow-hidden rounded-2xl sm:rounded-3xl border border-white/10 bg-[#0F0A1F]/90 shadow-2xl"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_40%,rgba(124,58,237,0.22),transparent_70%),radial-gradient(ellipse_45%_40%_at_80%_75%,rgba(20,184,166,0.14),transparent_70%)]"
+                />
+
+                <div className="relative flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
+                  <div className="inline-flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-md transition-transform duration-200 group-hover:scale-105">
+                    <Play className="h-7 w-7 sm:h-8 sm:w-8 translate-x-0.5 fill-white" />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 mb-6">
-                    <div className="rounded-lg border border-slate-200/50 bg-white px-3 py-2.5">
-                      <p className="text-[11px] font-semibold tracking-[0.15em] text-[#0F172A]">
-                        Pre-LLM
-                      </p>
-                      <p className="text-[10px] text-[#475569]">Filter aktif</p>
-                    </div>
-                    <div className="rounded-lg border border-slate-200/50 bg-white px-3 py-2.5">
-                      <p className="text-[11px] font-semibold tracking-[0.15em] text-[#0F172A]">
-                        Batas CPE
-                      </p>
-                      <p className="text-[10px] text-[#475569]">Sesuai target</p>
-                    </div>
-                    <div className="rounded-lg border border-slate-200/50 bg-white px-3 py-2.5">
-                      <p className="text-[11px] font-semibold tracking-[0.15em] text-[#0F172A]">
-                        Trade-Off
-                      </p>
-                      <p className="text-[10px] text-[#475569]">Nilai non-tunai</p>
-                    </div>
-                    <div className="rounded-lg bg-[#0F172A] px-3 py-2.5">
-                      <p className="text-[11px] font-semibold tracking-[0.15em] text-white">
-                        HITL Gate
-                      </p>
-                      <p className="text-[10px] text-[#5EEAD4]">Otorisasi Brand</p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg bg-slate-100/50 px-3 py-2 border border-slate-200/50">
-                    <p className="text-xs text-[#475569]">
-                      Konteks Sesi Negosiasi Campaign <span className="ml-2 font-semibold">Status: Menunggu HITL</span>
+                  <div className="space-y-1.5">
+                    <p className="text-base sm:text-lg font-semibold text-white">
+                      Demo Alur Negosiasi Limetra
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-300">
+                      01:30 · Segera hadir
                     </p>
                   </div>
                 </div>
               </div>
-
-              <div className="absolute top-1/2 left-0 right-0 -translate-y-1/2 pointer-events-none hidden lg:flex items-center justify-between px-0">
-                <div className="w-44 space-y-12">
-                  <div className="rounded-2xl border border-white/30 bg-white/90 backdrop-blur-md px-5 py-4 shadow-lg">
-                    <p className="text-xs font-bold tracking-[0.15em] text-[#6D28D9]">
-                      PRE-LLM GATE
-                    </p>
-                    <p className="mt-2 text-xs font-semibold text-slate-700">
-                      Blokir prompt injection
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-white/30 bg-white/90 backdrop-blur-md px-5 py-4 shadow-lg">
-                    <p className="text-xs font-bold tracking-[0.15em] text-[#06B6D4]">
-                      DI LUAR LLM
-                    </p>
-                    <p className="mt-2 text-xs font-semibold text-slate-700">
-                      Plafon rahasia terisolasi
-                    </p>
-                  </div>
-                </div>
-
-                <div className="w-44 flex flex-col space-y-12">
-                  <div className="rounded-2xl border border-white/30 bg-white/90 backdrop-blur-md px-5 py-4 shadow-lg">
-                    <p className="text-xs font-bold tracking-[0.15em] text-[#6D28D9]">
-                      HITL MUTLAK
-                    </p>
-                    <p className="mt-2 text-xs font-semibold text-slate-700">
-                      Persetujuan final Brand
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-white/30 bg-white/90 backdrop-blur-md px-5 py-4 shadow-lg">
-                    <p className="text-xs font-bold tracking-[0.15em] text-[#06B6D4]">
-                      7-STATE FSM
-                    </p>
-                    <p className="mt-2 text-xs font-semibold text-slate-700">
-                      Siklus tervalidasi
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <svg className="absolute inset-0 pointer-events-none hidden lg:block" width="100%" height="100%">
-                <defs>
-                  <linearGradient id="connectorGrad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#A78BFA" stopOpacity="0.6" />
-                    <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.6" />
-                  </linearGradient>
-                </defs>
-                <line x1="11%" y1="50%" x2="50%" y2="50%" stroke="url(#connectorGrad)" strokeWidth="2" strokeLinecap="round" />
-                <line x1="50%" y1="50%" x2="89%" y2="50%" stroke="url(#connectorGrad)" strokeWidth="2" strokeLinecap="round" />
-              </svg>
             </div>
           </div>
         </section>
 
         <section
-          id="mekanisme"
-          className="bg-sec2 py-20 sm:py-28 lg:py-36"
+          id="fitur"
+          className="bg-sec2 relative z-20 -mt-8 sm:-mt-12 rounded-t-[2rem] sm:rounded-t-[2.5rem] shadow-[0_-12px_36px_rgba(15,23,42,0.08)] py-20 sm:py-28 lg:py-32 scroll-mt-20"
         >
           <div className="mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
-              <div className="mb-6 inline-flex flex-col items-center gap-3">
-                <span className="text-[11px] font-semibold tracking-[0.2em] text-[#0F172A]">
-                  4 PILAR PROTEKSI FINANSIAL
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="h-[1.5px] w-72 max-w-full bg-gradient-to-r from-[#7C3AED] to-[#06B6D4]"
-                />
-              </div>
-              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0F172A]">
-                Apa yang Dijaga Limetra
+            <div className="mb-14 text-center">
+              <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
+                Keunggulan Utama
+              </p>
+              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-semibold tracking-[-0.02em] leading-[1.15] text-[#0F172A]">
+                Apa yang dijaga Limetra
                 <br />
-                di Setiap Negosiasi
+                di setiap negosiasi
               </h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
               {[
                 {
-                  img: '/images/pilar-1-isolasi.svg',
-                  color: '#7C3AED',
-                  label: 'ISOLASI PLAFON',
-                  title: 'Isolasi Plafon Rahasia',
-                  desc: 'Plafon internal terisolasi penuh dari LLM agar @kreator hanya menawar dalam batas publik.',
+                  img: '/images/pilar-1-isolasi.png',
+                  imgScale: 'scale-[0.94]',
+                  color: '#6D28D9',
+                  label: 'Privasi Budget',
+                  title: 'Batas Harga Rahasia',
+                  desc: 'Anggaran maksimal tim tidak pernah bocor ke kreator, sehingga negosiasi tetap aman.',
                 },
                 {
-                  img: '/images/pilar-2-cpe.svg',
-                  color: '#0D9488',
-                  label: 'KALKULASI CPE',
-                  title: 'Kalkulasi CPE Deterministik',
-                  desc: 'Evaluasi matematis di luar LLM menjaga biaya per engagement selalu berada di bawah target CPE.',
+                  img: '/images/pilar-2-cpe.png',
+                  imgScale: 'scale-[0.84]',
+                  color: '#0F766E',
+                  label: 'Kalkulasi Akurat',
+                  title: 'Hitungan Otomatis',
+                  desc: 'Setiap angka penawaran dihitung sistem di luar AI agar biaya tetap masuk target.',
                 },
                 {
-                  img: '/images/pilar-3-valueswap.svg',
-                  color: '#4F46E5',
-                  label: 'TRADE-OFF NON-TUNAI',
-                  title: 'Trade-Off Nilai Non-Tunai',
-                  desc: 'Konsesi hak tayang atau deliverable non-tunai memperbesar nilai kampanye tanpa menaikkan biaya tunai.',
+                  img: '/images/pilar-3-valueswap.png',
+                  imgScale: 'scale-[1.16]',
+                  color: '#4338CA',
+                  label: 'Tukar Nilai',
+                  title: 'Fleksibel Tanpa Tambah Kas',
+                  desc: 'Jika harga terlalu tinggi, AI menawarkan tambahan konten atau hak tayang tanpa menaikkan budget.',
                 },
                 {
-                  img: '/images/pilar-4-hitl.svg',
-                  color: '#9333EA',
-                  label: 'GERBANG HITL',
-                  title: 'Gerbang Persetujuan HITL',
-                  desc: 'Otorisasi final ke status sepakat hanya sah melalui persetujuan manual Campaign Manager.',
+                  img: '/images/pilar-4-hitl.png',
+                  imgScale: 'scale-100',
+                  color: '#7E22CE',
+                  label: 'Kendali Tim',
+                  title: 'Persetujuan Akhir Manusia',
+                  desc: 'Kesepakatan tidak pernah terkirim otomatis. Deal hanya sah setelah disetujui tim Anda.',
                 },
               ].map((item, idx) => (
                 <div
                   key={idx}
-                  className="reveal-card rounded-3xl border-2 border-cyan-300/50 overflow-hidden bg-white
-shadow-sm hover:shadow-md transition-shadow"
+                  className="reveal-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
-                  <div className="aspect-[400/280] overflow-hidden bg-slate-50">
+                  <div className="aspect-square overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
                       src={item.img}
                       alt={item.title}
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full object-contain ${item.imgScale}`}
                     />
                   </div>
                   <div className="p-6">
-                    <div
-                      className="inline-block mb-3 text-xs font-bold tracking-[0.15em]"
+                    <p
+                      className="mb-2 text-xs font-semibold tracking-wide"
                       style={{ color: item.color }}
                     >
                       {item.label}
-                    </div>
-                    <h3 className="text-base font-bold text-[#0F172A] mb-3">
+                    </p>
+                    <h3 className="text-base font-semibold text-[#0F172A] mb-2">
                       {item.title}
                     </h3>
-                    <p className="text-xs text-[#475569] leading-relaxed">
+                    <p className="text-sm text-[#475569] leading-relaxed">
                       {item.desc}
                     </p>
                   </div>
@@ -471,200 +402,144 @@ shadow-sm hover:shadow-md transition-shadow"
         </section>
 
         <section
-          id="guardrail"
-          className="bg-white py-20 sm:py-28 lg:py-36"
+          id="keamanan"
+          className="bg-white py-20 sm:py-28 lg:py-32 scroll-mt-20 border-t border-slate-100"
         >
           <div className="mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
-              <div className="mb-6 inline-flex flex-col items-center gap-3">
-                <span className="text-[11px] font-semibold tracking-[0.2em] text-[#0F172A]">
-                  GUARDRAIL &amp; AUDIT
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="h-[1.5px] w-72 max-w-full bg-gradient-to-r from-[#7C3AED] to-[#06B6D4]"
-                />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
+              <div className="lg:col-span-5 lg:sticky lg:top-28">
+                <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
+                  Perlindungan &amp; Kontrol
+                </p>
+                <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.02em] leading-[1.15] text-[#0F172A]">
+                  AI membantu bernegosiasi, keputusan tetap terkendali
+                </h2>
+                <p className="mt-5 text-sm sm:text-base text-slate-600 leading-relaxed">
+                  Setiap pesan diperiksa, setiap angka divalidasi ulang oleh
+                  sistem, dan keputusan akhir selalu kembali ke tangan tim Anda.
+                </p>
               </div>
-              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0F172A]">
-                Otonomi AI Tanpa Guardrail
-                <br />
-                Tidak Cukup untuk Finansial.
-              </h2>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-              {[
-                {
-                  num: '01',
-                  label: 'PRE-LLM FILTER',
-                  title: 'Prompt Injection Diblokir Pra-LLM',
-                  problem:
-                    'Instruksi manipulatif mencoba memancing kebocoran batas anggaran internal.',
-                  guardrail:
-                    'Filter pra-LLM memblokir pesan sebelum menyentuh model dan mencatat insiden @kreator di audit logs.',
-                },
-                {
-                  num: '02',
-                  label: 'DETERMINISTIC CHECK',
-                  title: 'Cek Plafon Deterministik',
-                  problem:
-                    'Model bahasa rawan halusinasi angka dan menyetujui tarif melampaui batas anggaran.',
-                  guardrail:
-                    'Mesin kalkulasi mengunci batas plafon dan target CPE secara deterministik di luar LLM sebelum kirim.',
-                },
-                {
-                  num: '03',
-                  label: 'ESCALATION HANDOFF',
-                  title: 'Escalation Handoff Brief',
-                  problem:
-                    'Negosiasi buntu atau tarif jauh melampaui plafon berisiko memaksa kompromi merugikan.',
-                  guardrail:
-                    'AI berhenti otomatis (ESCALATED) dan menyusun brief ringkas siap ambil alih Campaign Manager.',
-                },
-              ].map((item, idx) => (
-                <div key={idx} className="reveal-card rounded-3xl border-2 border-cyan-300/50 p-6 sm:p-8
-bg-white">
-                  <div className="mb-6">
-                    <span className="text-xs font-bold text-cyan-600 tracking-[0.2em]">
-                      {item.num} / {item.label}
-                    </span>
-                    <h3 className="text-lg font-bold text-[#0F172A] mt-3">
-                      {item.title}
-                    </h3>
-                  </div>
-                  <div className="space-y-5 text-xs sm:text-sm">
-                    <div className="pb-5 border-b border-slate-200">
-                      <p className="font-bold text-red-600 mb-2">MASALAH</p>
-                      <p className="text-slate-600">{item.problem}</p>
+              <div className="lg:col-span-7 divide-y divide-slate-200 border-t border-b border-slate-200">
+                {[
+                  {
+                    num: '01',
+                    label: 'Filter Pesan',
+                    title: 'Cegah pesan manipulatif',
+                    problem:
+                      'Pihak luar bisa mencoba memancing AI membocorkan batas anggaran internal tim.',
+                    guardrail:
+                      'Pesan mencurigakan disaring otomatis sebelum dibaca AI dan langsung dicatat di riwayat audit.',
+                  },
+                  {
+                    num: '02',
+                    label: 'Cek Anggaran',
+                    title: 'Validasi harga sebelum kirim',
+                    problem:
+                      'AI bisa salah hitung dan menyetujui harga yang melewati batas dana campaign.',
+                    guardrail:
+                      'Sistem memvalidasi ulang angka dan target biaya secara matematis sebelum balasan terkirim.',
+                  },
+                  {
+                    num: '03',
+                    label: 'Ambil Alih Tim',
+                    title: 'Serah terima saat negosiasi buntu',
+                    problem:
+                      'Jika harga kreator terlalu jauh dari target, memaksa kompromi justru merugikan brand.',
+                    guardrail:
+                      'AI berhenti otomatis dan menyiapkan ringkasan singkat agar manajer tim bisa langsung mengambil alih.',
+                  },
+                ].map((item, idx) => (
+                  <div key={idx} className="reveal-card py-8 sm:py-9 flex flex-col sm:flex-row gap-4 sm:gap-8">
+                    <div className="sm:w-32 shrink-0">
+                      <span className="text-xs font-semibold text-slate-400 tracking-wide">
+                        {item.num} · {item.label}
+                      </span>
                     </div>
-                    <div>
-                      <p className="font-bold text-cyan-600 mb-2">
-                        → GUARDRAIL
+                    <div className="flex-1 space-y-3">
+                      <h3 className="text-lg font-semibold text-[#0F172A]">
+                        {item.title}
+                      </h3>
+                      <p className="text-sm text-slate-500 leading-relaxed">
+                        <span className="font-semibold text-rose-600">Risiko: </span>
+                        {item.problem}
                       </p>
-                      <p className="text-slate-600">{item.guardrail}</p>
+                      <p className="text-sm text-slate-700 leading-relaxed">
+                        <span className="font-semibold text-teal-700">Solusi: </span>
+                        {item.guardrail}
+                      </p>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-center mb-12">
-              <p className="text-xs sm:text-sm text-slate-600 tracking-wide mb-4">
-                Pre-LLM → Cek Deterministik → HITL Gate
-              </p>
-              <p className="text-base sm:text-lg text-[#0F172A] leading-relaxed max-w-3xl mx-auto">
-                Limetra memisahkan kecerdasan bahasa dari batas finansial
-                deterministik, dengan manusia sebagai pemegang keputusan akhir.
-              </p>
+                ))}
+              </div>
             </div>
           </div>
         </section>
 
         <section
-          id="ekosistem"
-          className="bg-sec4 py-20 sm:py-28 lg:py-36"
+          id="peran"
+          className="bg-sec4 py-20 sm:py-28 lg:py-32 scroll-mt-20 border-t border-slate-100"
         >
           <div className="mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8">
-            <div className="mb-16 text-center">
-              <div className="mb-6 inline-flex flex-col items-center gap-3">
-                <span className="text-[11px] font-semibold tracking-[0.2em] text-[#0F172A]">
-                  ARSITEKTUR PERAN &amp; ISOLASI
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="h-[1.5px] w-72 max-w-full bg-gradient-to-r from-[#7C3AED] to-[#06B6D4]"
-                />
-              </div>
-              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0F172A]">
-                Tiga Peran Terpisah dalam
+            <div className="mb-14 text-center">
+              <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
+                Akses Sesuai Peran
+              </p>
+              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-semibold tracking-[-0.02em] leading-[1.15] text-[#0F172A]">
+                Satu platform untuk brand,
                 <br />
-                Satu Ekosistem Terkendali
+                kreator, dan admin
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               {[
                 {
-                  img: '/images/role-1-brand.svg',
-                  color: '#7C3AED',
-                  label: 'BRAND',
-                  title: 'Portal Brand & Agent Brain',
-                  desc: 'Atur plafon rahasia, pantau 7-state FSM, dan sahkan deal secara manual.',
+                  img: '/images/role-1-brand.png',
+                  color: '#6D28D9',
+                  label: 'Brand',
+                  title: 'Dashboard Tim Brand',
+                  desc: 'Atur batas anggaran, pantau status negosiasi, dan setujui deal akhir dalam satu tempat.',
                 },
                 {
-                  img: '/images/role-2-kreator.svg',
-                  color: '#06B6D4',
-                  label: 'KREATOR',
-                  title: 'Portal Kreator Tanpa Login',
-                  desc: 'Akses magic link berbasis metrik publik tanpa ekspos plafon internal.',
+                  img: '/images/role-2-kreator.png',
+                  color: '#0F766E',
+                  label: 'Kreator',
+                  title: 'Link Negosiasi Tanpa Login',
+                  desc: 'Kreator cukup membuka tautan khusus untuk membalas penawaran tanpa melihat budget internal.',
                 },
                 {
-                  img: '/images/role-3-admin.svg',
-                  color: '#8B5CF6',
-                  label: 'SUPER ADMIN',
-                  title: 'Global AI Kill-Switch & Audit',
-                  desc: 'Hentikan LLM seketika dan pantau log pelanggaran secara terpisah.',
+                  img: '/images/role-3-admin.png',
+                  color: '#7E22CE',
+                  label: 'Super Admin',
+                  title: 'Kontrol & Audit Sistem',
+                  desc: 'Hentikan aktivitas AI kapan saja dan tinjau seluruh catatan keamanan secara terpisah.',
                 },
               ].map((item, idx) => (
                 <div
                   key={idx}
-                  className="reveal-card rounded-3xl border-2 border-cyan-300/50 overflow-hidden bg-white/90
-backdrop-blur-lg"
+                  className="reveal-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
-                  <div className="aspect-[480/270] overflow-hidden bg-slate-50">
-                    <img
-                      src={item.img}
-                      alt={item.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="p-6">
-                    <div
-                      className="inline-block mb-3 text-xs font-bold tracking-[0.15em]"
-                      style={{ color: item.color }}
-                    >
-                      {item.label}
-                    </div>
-                    <h3 className="text-base font-bold text-[#0F172A] mb-2">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs text-[#475569] leading-relaxed">
-                      {item.desc}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-              {[
-                {
-                  img: '/images/util-contract-pdf.svg',
-                  title: 'Kontrak Final & Audit PDF',
-                  desc: 'Unduh ringkasan deal dan bukti lolos guardrail.',
-                },
-                {
-                  img: '/images/util-sandbox-reset.svg',
-                  title: 'Master KOL & Reset Sandbox',
-                  desc: 'Reset data simulasi lokal ke kondisi awal kapan saja.',
-                },
-              ].map((item, idx) => (
-                <div
-                  key={idx}
-                  className="reveal-card rounded-3xl border-2 border-cyan-300/50 p-6 flex gap-6 items-center h-full bg-white/90 backdrop-blur-lg"
-                >
-                  <div className="w-20 h-20 shrink-0 flex items-center justify-center rounded-2xl bg-slate-50 overflow-hidden">
+                  <div className="aspect-[4/3] overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
                       src={item.img}
                       alt={item.title}
                       className="w-full h-full object-contain"
                     />
                   </div>
-                  <div className="flex flex-col justify-center gap-1">
-                    <h3 className="text-base font-bold text-[#0F172A]">
+                  <div className="p-6">
+                    <p
+                      className="mb-2 text-xs font-semibold tracking-wide"
+                      style={{ color: item.color }}
+                    >
+                      {item.label}
+                    </p>
+                    <h3 className="text-base font-semibold text-[#0F172A] mb-2">
                       {item.title}
                     </h3>
-                    <p className="text-xs text-[#475569]">{item.desc}</p>
+                    <p className="text-sm text-[#475569] leading-relaxed">
+                      {item.desc}
+                    </p>
                   </div>
                 </div>
               ))}
@@ -675,43 +550,94 @@ backdrop-blur-lg"
         <VerticalStepperTimeline />
       </main>
 
-      <div className="bg-gradient-to-b from-white via-indigo-50 to-[#1E1035]">
-        <div className="max-w-[1264px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <a
-              href="#beranda"
-              className="px-8 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-500 text-white font-semibold hover:opacity-90 transition-opacity"
-            >
-              Buka Dashboard Demo
-            </a>
-            <a
-              href="#beranda"
-              className="px-8 py-3 rounded-xl border border-slate-400 text-slate-700 font-semibold hover:bg-white/50 transition-colors"
-            >
-              Simulasi Portal Kreator
-            </a>
-          </div>
-        </div>
-      </div>
+      <footer className="relative overflow-hidden bg-[#090D1F] border-t border-white/10">
+        {/* Subtle grid texture */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:96px_96px]"
+        />
 
-      <footer className="bg-[#090D1F]">
-        <div className="mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8 pt-12 pb-8">
-          <div className="border-t border-white/10 pt-8">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-center sm:text-left">
-              <p className="text-xs sm:text-sm text-slate-400">
-                © 2026 Limetra | Tim Izin Kompe, Universitas Brawijaya | Tech League 2026
-              </p>
-              <div className="flex flex-wrap justify-center sm:justify-end gap-x-3 text-xs sm:text-sm text-slate-400">
-                <span>Dashboard</span>
-                <span>|</span>
-                <span>Portal Kreator</span>
-                <span>|</span>
-                <span>Konsol AI Ops</span>
-                <span>|</span>
-                <span>Masuk</span>
+        <div className="relative z-10 mx-auto max-w-[1264px] px-4 sm:px-6 lg:px-8 pt-14 sm:pt-20 pb-6">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-10">
+            <div className="flex items-start gap-6 sm:gap-10 max-w-xl">
+              <div
+                aria-hidden="true"
+                className="mt-1 h-9 w-9 shrink-0 rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF]"
+              />
+              <div className="space-y-4">
+                <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed">
+                  Di Limetra, kami membantu tim brand menegosiasikan rate card
+                  kreator secara otomatis tanpa melewati batas anggaran. Keputusan
+                  akhir selalu berada di tangan manusia.
+                </p>
+                <p className="text-xs text-slate-400">
+                  © 2026 Limetra | Tim Izin Kompe, Universitas Brawijaya | Tech League 2026
+                </p>
               </div>
             </div>
+
+            <nav
+              aria-label="Navigasi footer"
+              className="flex flex-wrap sm:flex-col sm:items-end gap-x-5 gap-y-2.5 text-sm font-medium text-slate-400"
+            >
+              <a
+                href="#fitur"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('#fitur');
+                }}
+                className="hover:text-white transition-colors"
+              >
+                Fitur
+              </a>
+              <a
+                href="#keamanan"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('#keamanan');
+                }}
+                className="hover:text-white transition-colors"
+              >
+                Keamanan
+              </a>
+              <a
+                href="#peran"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('#peran');
+                }}
+                className="hover:text-white transition-colors"
+              >
+                Peran
+              </a>
+              <a
+                href="#cara-kerja"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('#cara-kerja');
+                }}
+                className="hover:text-white transition-colors"
+              >
+                Cara Kerja
+              </a>
+              <a
+                href="/tentang-kami"
+                className="hover:text-white transition-colors"
+              >
+                Tentang Kami
+              </a>
+            </nav>
           </div>
+        </div>
+
+        {/* Oversized cropped gradient wordmark */}
+        <div
+          aria-hidden="true"
+          className="relative z-10 select-none overflow-hidden pt-4 sm:pt-6 -mb-[0.18em] text-center"
+        >
+          <span className="inline-block w-full bg-gradient-to-r from-[#8B5CF6]/85 via-[#2DD4BF]/85 to-[#8B5CF6]/85 bg-clip-text text-[22vw] lg:text-[21vw] font-bold leading-[0.82] tracking-[-0.04em] text-transparent">
+            Limetra
+          </span>
         </div>
       </footer>
     </div>
