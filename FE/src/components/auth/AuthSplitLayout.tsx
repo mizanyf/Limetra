@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
 
@@ -128,7 +129,12 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
           </Link>
         </div>
 
-        <div className="mx-auto w-full max-w-[400px]">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="mx-auto w-full max-w-[400px]"
+        >
           <div className={isLogin ? 'mb-8 text-center' : 'mb-5 text-center'}>
             <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.02em] text-[#090514]">
               {isLogin ? 'Selamat datang di Limetra' : 'Buat akun Limetra'}
@@ -277,23 +283,35 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
               </div>
             )}
 
-            {errorMsg && (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700"
-              >
-                {errorMsg}
-              </p>
-            )}
+            <AnimatePresence>
+              {errorMsg && (
+                <motion.p
+                  key="auth-error"
+                  role="alert"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700"
+                >
+                  {errorMsg}
+                </motion.p>
+              )}
 
-            {successMsg && (
-              <p
-                role="status"
-                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-700"
-              >
-                {successMsg}
-              </p>
-            )}
+              {successMsg && (
+                <motion.p
+                  key="auth-success"
+                  role="status"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-700"
+                >
+                  {successMsg}
+                </motion.p>
+              )}
+            </AnimatePresence>
 
             <button
               type="submit"
@@ -353,7 +371,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
               {isLogin ? 'Daftar' : 'Masuk'}
             </Link>
           </p>
-        </div>
+        </motion.div>
       </main>
     </div>
   );

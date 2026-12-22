@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, Play, X } from 'lucide-react';
 import VerticalStepperTimeline from '@/components/timeline/VerticalStepperTimeline';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
@@ -59,22 +60,6 @@ export default function LandingPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('visible');
-          }
-        });
-      },
-      { threshold: 0.1 },
-    );
-
-    document.querySelectorAll('.reveal-card').forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
-
   const handleNavClick = (href: string) => {
     const target = document.querySelector(href);
     if (target) {
@@ -130,8 +115,10 @@ export default function LandingPage() {
                 >
                   {item.label}
                   {isActive && (
-                    <span
+                    <motion.span
+                      layoutId="navbar-active-underline"
                       aria-hidden="true"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                       className="absolute left-0 right-0 bottom-0.5 h-[2px] rounded-full bg-white"
                     />
                   )}
@@ -173,11 +160,16 @@ export default function LandingPage() {
           </button>
         </div>
 
-        {mobileOpen && (
-          <div
-            id="mobile-landing-nav"
-            className="border-t border-white/10 bg-[#0E0720]/95 px-4 pt-3 pb-5 backdrop-blur-lg md:hidden"
-          >
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              id="mobile-landing-nav"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="border-t border-white/10 bg-[#0E0720]/95 px-4 pt-3 pb-5 backdrop-blur-lg md:hidden"
+            >
             <nav aria-label="Navigasi seluler" className="flex flex-col gap-1">
               {SECTION_LINKS.map((item) => {
                 const isActive = activeKey === item.key;
@@ -223,8 +215,9 @@ export default function LandingPage() {
                 Masuk
               </a>
             </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       <main>
@@ -363,9 +356,13 @@ export default function LandingPage() {
                   desc: 'Kesepakatan tidak pernah terkirim otomatis. Deal hanya sah setelah disetujui tim Anda.',
                 },
               ].map((item, idx) => (
-                <div
+                <motion.div
                   key={idx}
-                  className="reveal-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.15 }}
+                  transition={{ duration: 0.45, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                  className="rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-square overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
@@ -388,7 +385,7 @@ export default function LandingPage() {
                       {item.desc}
                     </p>
                   </div>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>
@@ -443,7 +440,14 @@ export default function LandingPage() {
                       'AI berhenti otomatis dan menyiapkan ringkasan singkat agar manajer tim bisa langsung mengambil alih.',
                   },
                 ].map((item, idx) => (
-                  <div key={idx} className="reveal-card py-8 sm:py-9 flex flex-col sm:flex-row gap-4 sm:gap-8">
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, y: 18 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                    className="py-8 sm:py-9 flex flex-col sm:flex-row gap-4 sm:gap-8"
+                  >
                     <div className="sm:w-32 shrink-0">
                       <span className="text-xs font-semibold text-slate-400 tracking-wide">
                         {item.num} · {item.label}
@@ -462,7 +466,7 @@ export default function LandingPage() {
                         {item.guardrail}
                       </p>
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </div>
@@ -509,9 +513,13 @@ export default function LandingPage() {
                   desc: 'Hentikan aktivitas AI kapan saja dan tinjau seluruh catatan keamanan secara terpisah.',
                 },
               ].map((item, idx) => (
-                <div
+                <motion.div
                   key={idx}
-                  className="reveal-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.15 }}
+                  transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                  className="rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-[4/3] overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
@@ -534,7 +542,7 @@ export default function LandingPage() {
                       {item.desc}
                     </p>
                   </div>
-                </div>
+                </motion.div>
               ))}
             </div>
           </div>

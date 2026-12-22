@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 
 interface Step {
   id: number;
@@ -118,13 +119,17 @@ export default function VerticalStepperTimeline() {
                     data-step-id={step.id}
                     aria-pressed={isActive}
                     onClick={() => setActiveStep(step.id)}
-                    className={`w-full text-left cursor-pointer p-4 rounded-2xl border transition-colors duration-300 ${
-                      isActive
-                        ? 'bg-slate-50 border-slate-300'
-                        : 'bg-white border-transparent hover:bg-slate-50/60'
-                    }`}
+                    className="relative w-full text-left cursor-pointer p-4 rounded-2xl transition-colors duration-200"
                   >
-                    <div className="flex items-center gap-4">
+                    {isActive && (
+                      <motion.span
+                        layoutId="stepper-active-card"
+                        aria-hidden="true"
+                        transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                        className="absolute inset-0 rounded-2xl bg-slate-50 border border-slate-300"
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-4">
                       <div
                         className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-sm font-bold transition-colors duration-300 ${
                           isActive
@@ -147,15 +152,19 @@ export default function VerticalStepperTimeline() {
                         </h3>
                       </div>
                     </div>
-                    <div
-                      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isActive ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0 mt-0'
-                      }`}
-                    >
-                      <p className="overflow-hidden text-sm text-slate-600 leading-relaxed">
-                        {step.description}
-                      </p>
-                    </div>
+                    <AnimatePresence initial={false}>
+                      {isActive && (
+                        <motion.p
+                          initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                          animate={{ opacity: 1, height: 'auto', marginTop: 12 }}
+                          exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                          className="relative z-10 overflow-hidden text-sm text-slate-600 leading-relaxed"
+                        >
+                          {step.description}
+                        </motion.p>
+                      )}
+                    </AnimatePresence>
                   </button>
                 );
               })}
@@ -167,13 +176,18 @@ export default function VerticalStepperTimeline() {
               {STEPS.map((step) => {
                 const isActive = activeStep === step.id;
                 return (
-                  <div
+                  <motion.div
                     key={step.id}
                     aria-hidden={!isActive}
-                    className={`col-start-1 row-start-1 will-change-[opacity,transform] transition-[opacity,transform] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isActive
-                        ? 'opacity-100 translate-y-0 scale-100 z-10 pointer-events-auto'
-                        : 'opacity-0 translate-y-2 scale-[0.99] z-0 pointer-events-none'
+                    initial={false}
+                    animate={{
+                      opacity: isActive ? 1 : 0,
+                      y: isActive ? 0 : 10,
+                      scale: isActive ? 1 : 0.985,
+                    }}
+                    transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                    className={`col-start-1 row-start-1 will-change-[opacity,transform] ${
+                      isActive ? 'z-10 pointer-events-auto' : 'z-0 pointer-events-none'
                     }`}
                   >
                     <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm h-full flex flex-col">
@@ -211,7 +225,7 @@ export default function VerticalStepperTimeline() {
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
