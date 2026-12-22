@@ -1,6 +1,8 @@
 import cors from "cors";
 import dotenv from "dotenv";
 import express, { Request, Response } from "express";
+import { initDatabase, pool } from "./config/db";
+import authRouter from "./routes/auth";
 
 dotenv.config();
 
@@ -16,14 +18,37 @@ app.use(
 );
 app.use(express.json());
 
-app.get("/api/health", (_req: Request, res: Response) => {
-  res.status(200).json({
-    status: "ok",
-    service: "limetra-backend",
-    timestamp: new Date().toISOString(),
-  });
+app.get("/api/health", async (_req: Request, res: Response) => {
+  try {
+    await pool.query("SELECT 1");
+    res.status(200).json({
+      status: "ok",
+      service: "limetra-backend",
+      database: "connected",
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    res.status(503).json({
+      status: "error",
+      service: "limetra-backend",
+      database: "disconnected",
+      timestamp: new Date().toISOString(),
+    });
+  }
 });
 
-app.listen(port, () => {
-  console.log(`Limetra backend running on http://localhost:${port}`);
-});
+app.use("/api/auth", authRouter);
+
+async function start() {
+  try {
+    await initDatabase();
+    app.listen(port, () => {
+      console.log(`Limetra backend running on http://localhost:${port}`);
+    });
+  } catch (err) {
+    console.error("Failed to start backend:", err);
+    process.exit(1);
+  }
+}
+
+start();

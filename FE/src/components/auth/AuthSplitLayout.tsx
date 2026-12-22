@@ -18,15 +18,59 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setNotice(
-      isLogin
-        ? 'Autentikasi backend belum terhubung. Form login siap disambungkan ke API.'
-        : 'Registrasi backend belum terhubung. Form pendaftaran siap disambungkan ke API.',
-    );
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setLoading(true);
+
+    try {
+      const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+      const payload = isLogin
+        ? { email, password, remember }
+        : { fullName, brandName, email, password };
+
+      const res = await fetch(`${apiBase}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Terjadi kesalahan. Silakan coba lagi.');
+        return;
+      }
+
+      if (data.token) {
+        if (isLogin && !remember) {
+          sessionStorage.setItem('limetra_token', data.token);
+          localStorage.removeItem('limetra_token');
+        } else {
+          localStorage.setItem('limetra_token', data.token);
+          sessionStorage.removeItem('limetra_token');
+        }
+      }
+
+      setSuccessMsg(
+        isLogin
+          ? `Berhasil masuk sebagai ${data.user.fullName} (${data.user.brandName}).`
+          : `Akun ${data.user.fullName} berhasil dibuat dan Anda sudah masuk.`,
+      );
+    } catch {
+      setErrorMsg(
+        'Tidak dapat terhubung ke server backend. Pastikan server BE berjalan di port 4000.',
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -199,9 +243,10 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
                 <div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setNotice('Fitur reset kata sandi belum terhubung ke backend.')
-                    }
+                    onClick={() => {
+                      setSuccessMsg(null);
+                      setErrorMsg('Fitur reset kata sandi belum terhubung ke backend.');
+                    }}
                     className="text-xs font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
                   >
                     Lupa kata sandi?
@@ -232,20 +277,30 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
               </div>
             )}
 
-            {notice && (
+            {errorMsg && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700"
+              >
+                {errorMsg}
+              </p>
+            )}
+
+            {successMsg && (
               <p
                 role="status"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-700"
               >
-                {notice}
+                {successMsg}
               </p>
             )}
 
             <button
               type="submit"
-              className="mt-2 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-[#090514] text-sm font-semibold text-white transition-colors hover:bg-[#1a1230] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9]/50 focus-visible:ring-offset-2"
+              disabled={loading}
+              className="mt-2 flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-[#090514] text-sm font-semibold text-white transition-colors hover:bg-[#1a1230] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9]/50 focus-visible:ring-offset-2"
             >
-              {isLogin ? 'Masuk' : 'Daftar sekarang'}
+              {loading ? 'Memproses...' : isLogin ? 'Masuk' : 'Daftar sekarang'}
             </button>
           </form>
 
@@ -260,9 +315,10 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 
           <button
             type="button"
-            onClick={() =>
-              setNotice('Login dengan Google belum diaktifkan pada mode demo.')
-            }
+            onClick={() => {
+              setSuccessMsg(null);
+              setErrorMsg('Login dengan Google belum diaktifkan pada mode demo.');
+            }}
             className="flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-full border border-slate-200 bg-slate-50 text-sm font-semibold text-[#090514] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4.5 w-4.5">
