@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 
 interface Step {
   id: number;
@@ -71,31 +71,22 @@ const STEPS: Step[] = [
   },
 ];
 
+const AUTO_ADVANCE_MS = 4000;
+
 export default function VerticalStepperTimeline() {
   const [activeStep, setActiveStep] = useState<number>(1);
-  const stepRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const stepId = Number(entry.target.getAttribute('data-step-id'));
-            if (stepId && !isNaN(stepId)) {
-              setActiveStep(stepId);
-            }
-          }
-        });
-      },
-      { threshold: 0.4, rootMargin: '-80px 0px -120px 0px' }
-    );
+    if (isPaused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    stepRefs.current.forEach((ref) => {
-      if (ref) observer.observe(ref);
-    });
+    const timer = window.setTimeout(() => {
+      setActiveStep((prev) => (prev % STEPS.length) + 1);
+    }, AUTO_ADVANCE_MS);
 
-    return () => observer.disconnect();
-  }, []);
+    return () => window.clearTimeout(timer);
+  }, [activeStep, isPaused]);
 
   return (
     <section id="cara-kerja" className="bg-white relative scroll-mt-20 border-t border-slate-100">
@@ -111,104 +102,118 @@ export default function VerticalStepperTimeline() {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 mt-12">
+        <div
+          className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 mt-12"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+        >
           <div className="lg:col-span-4">
-            <div className="space-y-6">
-              {STEPS.map((step) => (
-                <div
-                  key={step.id}
-                  ref={(el) => {
-                    stepRefs.current[step.id - 1] = el;
-                  }}
-                  data-step-id={step.id}
-                  onClick={() => setActiveStep(step.id)}
-                  className={`cursor-pointer p-4 rounded-2xl border transition-all duration-300 ${
-                    activeStep === step.id
-                      ? 'bg-slate-50 border-slate-300'
-                      : 'bg-white border-transparent hover:bg-slate-50/50'
-                  }`}
-                >
-                  <div className="flex items-center gap-4">
+            <div className="space-y-4">
+              {STEPS.map((step) => {
+                const isActive = activeStep === step.id;
+                return (
+                  <button
+                    type="button"
+                    key={step.id}
+                    data-step-id={step.id}
+                    aria-pressed={isActive}
+                    onClick={() => setActiveStep(step.id)}
+                    className={`w-full text-left cursor-pointer p-4 rounded-2xl border transition-colors duration-300 ${
+                      isActive
+                        ? 'bg-slate-50 border-slate-300'
+                        : 'bg-white border-transparent hover:bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-4">
+                      <div
+                        className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-sm font-bold transition-colors duration-300 ${
+                          isActive
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : 'bg-slate-100 text-slate-400'
+                        }`}
+                      >
+                        {step.number}
+                      </div>
+                      <div className="flex-1">
+                        <span className={`text-xs font-semibold tracking-wider transition-colors duration-300 ${
+                          isActive ? 'text-indigo-600' : 'text-slate-400'
+                        }`}>
+                          {step.tag}
+                        </span>
+                        <h3 className={`text-base font-semibold transition-colors duration-300 ${
+                          isActive ? 'text-slate-900' : 'text-slate-600'
+                        }`}>
+                          {step.title}
+                        </h3>
+                      </div>
+                    </div>
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold transition-all duration-300 ${
-                        activeStep === step.id
-                          ? 'bg-indigo-100 text-indigo-700'
-                          : 'bg-slate-100 text-slate-400'
+                      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isActive ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0 mt-0'
                       }`}
                     >
-                      {step.number}
+                      <p className="overflow-hidden text-sm text-slate-600 leading-relaxed">
+                        {step.description}
+                      </p>
                     </div>
-                    <div className="flex-1">
-                      <span className={`text-xs font-semibold tracking-wider ${
-                        activeStep === step.id ? 'text-indigo-600' : 'text-slate-400'
-                      }`}>
-                        {step.tag}
-                      </span>
-                      <h3 className={`text-base font-semibold ${
-                        activeStep === step.id ? 'text-slate-900' : 'text-slate-600'
-                      }`}>
-                        {step.title}
-                      </h3>
-                    </div>
-                  </div>
-                  {activeStep === step.id && (
-                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-                      {step.description}
-                    </p>
-                  )}
-                </div>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="lg:col-span-8">
-            <div className="sticky top-24">
-              {STEPS.map((step) => (
-                <div
-                  key={step.id}
-                  className={`transition-all duration-500 ${
-                    activeStep === step.id
-                      ? 'opacity-100 translate-y-0'
-                      : 'opacity-0 absolute pointer-events-none -translate-y-4'
-                  }`}
-                >
-                  <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
-                    <div className="flex items-start justify-between mb-5">
-                      <div>
-                        <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                          {step.tag}
+            <div className="sticky top-24 grid">
+              {STEPS.map((step) => {
+                const isActive = activeStep === step.id;
+                return (
+                  <div
+                    key={step.id}
+                    aria-hidden={!isActive}
+                    className={`col-start-1 row-start-1 will-change-[opacity,transform] transition-[opacity,transform] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isActive
+                        ? 'opacity-100 translate-y-0 scale-100 z-10 pointer-events-auto'
+                        : 'opacity-0 translate-y-2 scale-[0.99] z-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm h-full flex flex-col">
+                      <div className="flex items-start justify-between gap-4 mb-5">
+                        <div>
+                          <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                            {step.tag}
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-semibold text-slate-900 mt-1">
+                            {step.title}
+                          </h3>
+                        </div>
+                        <span
+                          className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium"
+                          style={{
+                            backgroundColor: step.color.bg,
+                            color: step.color.text,
+                          }}
+                        >
+                          {step.chip}
                         </span>
-                        <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-                          {step.title}
-                        </h3>
                       </div>
-                      <span
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium"
-                        style={{
-                          backgroundColor: step.color.bg,
-                          color: step.color.text,
-                        }}
-                      >
-                        {step.chip}
-                      </span>
-                    </div>
-                    <p className="text-slate-600 leading-relaxed mb-6">
-                      {step.description}
-                    </p>
-                    <div className="bg-white rounded-2xl p-6 border border-slate-100">
-                      <div className="flex items-center justify-center h-52 sm:h-60">
-                        <img
-                          src={`/images/flow-${step.id}-${
-                            step.id === 1 ? 'negotiating' : step.id === 2 ? 'approval' : step.id === 3 ? 'agreed' : 'audit-pdf'
-                          }.png`}
-                          alt={step.title}
-                          className="max-h-full max-w-full object-contain"
-                        />
+                      <p className="text-slate-600 leading-relaxed mb-6 min-h-[3rem]">
+                        {step.description}
+                      </p>
+                      <div className="bg-white rounded-2xl p-6 border border-slate-100 mt-auto">
+                        <div className="flex items-center justify-center h-52 sm:h-60">
+                          <img
+                            src={`/images/flow-${step.id}-${
+                              step.id === 1 ? 'negotiating' : step.id === 2 ? 'approval' : step.id === 3 ? 'agreed' : 'audit-pdf'
+                            }.png`}
+                            alt={step.title}
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
