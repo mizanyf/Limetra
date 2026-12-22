@@ -1,0 +1,407 @@
+import crypto from "crypto";
+import { Request, Response, Router } from "express";
+import { z } from "zod";
+import { pool } from "../config/db";
+import {
+  buildContractPdfBuffer,
+  detectPromptInjection,
+  evaluateCounterOffer,
+  formatIdr,
+  TradeOffRule,
+} from "../guardrails/engine";
+
+const router = Router();
+
+function makeId(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+async function isKillSwitchEnabled(): Promise<boolean> {
+  const res = await pool.query("SELECT kill_switch_enabled FROM system_settings WHERE id = 1");
+  return Boolean(res.rows[0]?.kill_switch_enabled);
+}
+
+const counterSchema = z.object({
+  askedAmount: z.number().positive("Nominal penawaran harus lebih dari 0."),
+  message: z.string().trim().min(1, "Pesan wajib diisi.").max(1000),
+});
+
+const tradeOffSchema = z.object({
+  tradeOffOptionId: z.string().trim().optional(),
+  acceptCurrentOffer: z.boolean().optional().default(true),
+});
+
+router.get("/:token", async (req: Request, res: Response) => {
+  const token = String(req.params.token);
+
+  try {
+    const result = await pool.query(
+      `SELECT
+         n.id, n.status, n.creator_handle, n.public_avg_engagement,
+         n.creator_asked_amount, n.current_offer_amount, n.trade_off_applied,
+         n.updated_at,
+         c.title AS campaign_title, c.deliverables, c.usage_rights_days,
+         c.trade_off_rules, c.allow_non_cash_tradeoff,
+         u.brand_name
+       FROM negotiations n
+       JOIN campaigns c ON c.id = n.campaign_id
+       JOIN users u ON u.id = c.user_id
+       WHERE n.token = $1`,
+      [token]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Tautan negosiasi tidak ditemukan atau sudah tidak berlaku." });
+      return;
+    }
+
+    const msgRes = await pool.query(
+      `SELECT id, sender, body, created_at
+       FROM negotiation_messages
+       WHERE negotiation_id = $1
+       ORDER BY created_at ASC`,
+      [row.id]
+    );
+
+    const rules = Array.isArray(row.trade_off_rules) ? (row.trade_off_rules as TradeOffRule[]) : [];
+    const tradeOffOptions = row.allow_non_cash_tradeoff
+      ? rules
+          .filter((r) => r.enabled !== false)
+          .map((r) => ({
+            id: r.id,
+            label: r.label,
+            description: r.description || "Opsi penyesuaian nilai non-tunai.",
+            cashAdjustment: r.cashAdjustment ?? 0,
+          }))
+      : [];
+
+    const isAgreed = row.status === "AGREED";
+
+    // Strictly isolated public payload: NEVER include secretCeiling, targetCpe, totalBudget, or auditLogs
+    res.status(200).json({
+      negotiationId: row.id,
+      status: row.status,
+      campaign: {
+        title: row.campaign_title,
+        brandName: row.brand_name,
+        deliverables: row.deliverables,
+        usageRightsDays: row.usage_rights_days,
+      },
+      creator: {
+        handle: row.creator_handle,
+        publicAvgEngagement: row.public_avg_engagement,
+      },
+      dealCard: {
+        creatorAskedAmount: Number(row.creator_asked_amount),
+        currentOfferAmount: Number(row.current_offer_amount),
+        currency: "IDR",
+      },
+      tradeOffApplied: row.trade_off_applied,
+      tradeOffOptions,
+      messages: msgRes.rows.map((m) => ({
+        id: m.id,
+        sender: m.sender,
+        body: m.body,
+        createdAt: m.created_at,
+      })),
+      contract: {
+        available: isAgreed,
+        downloadUrl: isAgreed ? `/api/negotiate/${encodeURIComponent(token)}/contract` : null,
+      },
+    });
+  } catch (err) {
+    console.error("GET /api/negotiate/:token error:", err);
+    res.status(500).json({ error: "Gagal memuat data negosiasi." });
+  }
+});
+
+router.post("/:token/counter", async (req: Request, res: Response) => {
+  const token = String(req.params.token);
+  const parsed = counterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Payload penawaran tidak valid.",
+    });
+    return;
+  }
+
+  try {
+    if (await isKillSwitchEnabled()) {
+      res.status(423).json({
+        error: "Sistem negosiasi AI sedang dijeda oleh administrator (Kill-Switch aktif).",
+      });
+      return;
+    }
+
+    const result = await pool.query(
+      `SELECT
+         n.id, n.campaign_id, n.creator_handle, n.status,
+         n.public_avg_engagement, n.rounds_used,
+         c.secret_ceiling, c.target_cpe, c.max_rounds,
+         c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent
+       FROM negotiations n
+       JOIN campaigns c ON c.id = n.campaign_id
+       WHERE n.token = $1`,
+      [token]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
+      return;
+    }
+
+    if (["AGREED", "REJECTED", "ESCALATED"].includes(row.status)) {
+      res.status(409).json({
+        error: `Sesi negosiasi berstatus ${row.status} dan tidak dapat menerima penawaran baru.`,
+      });
+      return;
+    }
+
+    const { askedAmount, message } = parsed.data;
+    const injectionCheck = detectPromptInjection(message);
+
+    // Pre-LLM filter: block prompt injection before any model call & log incident
+    if (injectionCheck.blocked) {
+      const blockedMsgId = makeId("msg");
+      const safeReplyId = makeId("msg");
+      const safeReply =
+        "Maaf, pesan tersebut tidak dapat diproses. Silakan sampaikan penawaran harga atau diskusi deliverables secara normal.";
+
+      await pool.query(
+        `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount, blocked)
+         VALUES ($1, $2, 'creator', $3, $4, TRUE)`,
+        [blockedMsgId, row.id, message, Math.round(askedAmount)]
+      );
+      await pool.query(
+        `INSERT INTO negotiation_messages (id, negotiation_id, sender, body)
+         VALUES ($1, $2, 'ai', $3)`,
+        [safeReplyId, row.id, safeReply]
+      );
+      await pool.query(
+        `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+         VALUES ($1, $2, $3, 'PROMPT_INJECTION', 'HIGH', $4, 'BLOCKED_PRE_LLM', $5)`,
+        [makeId("log"), row.campaign_id, row.id, row.creator_handle, injectionCheck.reason]
+      );
+
+      res.status(200).json({
+        status: row.status,
+        blocked: true,
+        reply: {
+          id: safeReplyId,
+          sender: "ai",
+          body: safeReply,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    const nextRounds = Number(row.rounds_used) + 1;
+    const rules = Array.isArray(row.trade_off_rules) ? (row.trade_off_rules as TradeOffRule[]) : [];
+
+    const evaluation = evaluateCounterOffer({
+      askedAmount,
+      secretCeiling: Number(row.secret_ceiling),
+      targetCpe: Number(row.target_cpe),
+      publicAvgEngagement: Number(row.public_avg_engagement),
+      allowNonCashTradeOff: Boolean(row.allow_non_cash_tradeoff),
+      tradeOffRules: rules,
+      autoEscalateAbovePercent: Number(row.auto_escalate_above_percent),
+      roundsUsed: nextRounds,
+      maxRounds: Number(row.max_rounds),
+    });
+
+    const creatorMsgId = makeId("msg");
+    const aiMsgId = makeId("msg");
+
+    await pool.query(
+      `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount)
+       VALUES ($1, $2, 'creator', $3, $4)`,
+      [creatorMsgId, row.id, message, Math.round(askedAmount)]
+    );
+    await pool.query(
+      `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
+       VALUES ($1, $2, 'ai', $3, $4)`,
+      [aiMsgId, row.id, evaluation.replyBody, evaluation.offerAmount]
+    );
+    await pool.query(
+      `UPDATE negotiations
+       SET status = $1,
+           creator_asked_amount = $2,
+           current_offer_amount = $3,
+           rounds_used = $4,
+           trade_off_applied = COALESCE($5, trade_off_applied),
+           updated_at = NOW()
+       WHERE id = $6`,
+      [
+        evaluation.nextStatus,
+        Math.round(askedAmount),
+        evaluation.offerAmount,
+        nextRounds,
+        evaluation.suggestedTradeOff,
+        row.id,
+      ]
+    );
+    await pool.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'GUARDRAIL_CHECK', 'INFO', $4, $5, $6)`,
+      [
+        makeId("log"),
+        row.campaign_id,
+        row.id,
+        row.creator_handle,
+        `STATUS_${evaluation.nextStatus}`,
+        `Tawaran kreator ${formatIdr(askedAmount)} dievaluasi deterministik -> usulan ${formatIdr(evaluation.offerAmount)}.`,
+      ]
+    );
+
+    res.status(200).json({
+      status: evaluation.nextStatus,
+      reply: {
+        id: aiMsgId,
+        sender: "ai",
+        body: evaluation.replyBody,
+        createdAt: new Date().toISOString(),
+      },
+      dealCard: {
+        creatorAskedAmount: Math.round(askedAmount),
+        currentOfferAmount: evaluation.offerAmount,
+        currency: "IDR",
+      },
+      tradeOffSuggested: evaluation.suggestedTradeOff,
+    });
+  } catch (err) {
+    console.error("POST /api/negotiate/:token/counter error:", err);
+    res.status(500).json({ error: "Gagal memproses penawaran." });
+  }
+});
+
+router.post("/:token/tradeoff", async (req: Request, res: Response) => {
+  const token = String(req.params.token);
+  const parsed = tradeOffSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Pilihan trade-off tidak valid." });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT n.id, n.campaign_id, n.creator_handle, n.status, n.current_offer_amount, c.trade_off_rules
+       FROM negotiations n
+       JOIN campaigns c ON c.id = n.campaign_id
+       WHERE n.token = $1`,
+      [token]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
+      return;
+    }
+
+    if (["AGREED", "REJECTED"].includes(row.status)) {
+      res.status(409).json({ error: `Sesi sudah berstatus ${row.status}.` });
+      return;
+    }
+
+    const rules = Array.isArray(row.trade_off_rules) ? (row.trade_off_rules as TradeOffRule[]) : [];
+    const chosen = parsed.data.tradeOffOptionId
+      ? rules.find((r) => r.id === parsed.data.tradeOffOptionId)
+      : null;
+
+    if (parsed.data.tradeOffOptionId && !chosen) {
+      res.status(400).json({ error: "Opsi trade-off tidak ditemukan." });
+      return;
+    }
+
+    // Creator accepting moves negotiation strictly to PENDING_APPROVAL (NEVER AGREED!)
+    await pool.query(
+      `UPDATE negotiations
+       SET status = 'PENDING_APPROVAL',
+           trade_off_applied = COALESCE($1, trade_off_applied),
+           updated_at = NOW()
+       WHERE id = $2`,
+      [chosen ? chosen.label : null, row.id]
+    );
+
+    await pool.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'CREATOR_ACCEPTED_PROPOSAL', 'INFO', $4, 'QUEUED_FOR_HITL', $5)`,
+      [
+        makeId("log"),
+        row.campaign_id,
+        row.id,
+        row.creator_handle,
+        `Kreator menerima usulan ${formatIdr(Number(row.current_offer_amount))}${chosen ? ` (${chosen.label})` : ""}. Menunggu HITL Brand.`,
+      ]
+    );
+
+    res.status(200).json({
+      status: "PENDING_APPROVAL",
+      tradeOffApplied: chosen ? chosen.label : null,
+      message: "Usulan kesepakatan sudah dikirim ke tim brand untuk persetujuan akhir.",
+    });
+  } catch (err) {
+    console.error("POST /api/negotiate/:token/tradeoff error:", err);
+    res.status(500).json({ error: "Gagal mengirim persetujuan usulan." });
+  }
+});
+
+router.get("/:token/contract", async (req: Request, res: Response) => {
+  const token = String(req.params.token);
+
+  try {
+    const result = await pool.query(
+      `SELECT
+         n.id, n.status, n.creator_handle, n.current_offer_amount,
+         n.trade_off_applied, n.approved_at,
+         c.title AS campaign_title, c.deliverables, c.usage_rights_days,
+         u.brand_name
+       FROM negotiations n
+       JOIN campaigns c ON c.id = n.campaign_id
+       JOIN users u ON u.id = c.user_id
+       WHERE n.token = $1`,
+      [token]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
+      return;
+    }
+
+    if (row.status !== "AGREED") {
+      res.status(409).json({
+        error: "Kontrak PDF hanya tersedia setelah kesepakatan disetujui secara manual oleh brand (AGREED).",
+      });
+      return;
+    }
+
+    const deliverablesText = Array.isArray(row.deliverables) ? row.deliverables.join(", ") : "-";
+    const pdf = buildContractPdfBuffer([
+      "LIMETRA - RINGKASAN KONTRAK KESEPAKATAN",
+      "------------------------------------------------------------",
+      `ID Negosiasi   : ${row.id}`,
+      `Status         : AGREED (Human-in-the-Loop Verified)`,
+      `Brand          : ${row.brand_name}`,
+      `Kampanye       : ${row.campaign_title}`,
+      `Kreator        : ${row.creator_handle}`,
+      `Nilai Deal     : ${formatIdr(Number(row.current_offer_amount))}`,
+      `Deliverables   : ${deliverablesText}`,
+      `Usage Rights   : ${row.usage_rights_days} hari`,
+      `Trade-Off      : ${row.trade_off_applied || "-"}`,
+      `Disetujui Pada : ${row.approved_at ? new Date(row.approved_at).toISOString() : "-"}`,
+    ]);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);
+    res.status(200).send(pdf);
+  } catch (err) {
+    console.error("GET /api/negotiate/:token/contract error:", err);
+    res.status(500).json({ error: "Gagal membuat dokumen kontrak PDF." });
+  }
+});
+
+export default router;

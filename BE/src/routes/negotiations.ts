@@ -1,0 +1,229 @@
+import crypto from "crypto";
+import { Response, Router } from "express";
+import { z } from "zod";
+import { pool } from "../config/db";
+import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { buildContractPdfBuffer, formatIdr } from "../guardrails/engine";
+
+const router = Router();
+router.use(requireAuth, requireRole("brand"));
+
+function makeId(prefix: string): string {
+  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+async function getOwnedNegotiation(negId: string, userId: number) {
+  const res = await pool.query(
+    `SELECT n.*, c.user_id, c.title AS campaign_title, c.deliverables, c.usage_rights_days, u.brand_name
+     FROM negotiations n
+     JOIN campaigns c ON c.id = n.campaign_id
+     JOIN users u ON u.id = c.user_id
+     WHERE n.id = $1`,
+    [negId]
+  );
+  const row = res.rows[0];
+  if (!row) return { status: 404 as const, row: null };
+  if (Number(row.user_id) !== userId) return { status: 403 as const, row: null };
+  return { status: 200 as const, row };
+}
+
+const approveSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});
+
+const rejectSchema = z.object({
+  reason: z.string().trim().min(1, "Alasan penolakan wajib diisi.").max(500),
+  reopen: z.boolean().optional().default(false),
+});
+
+router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = approveSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Catatan persetujuan tidak valid." });
+    return;
+  }
+
+  try {
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    // Strict 7-State FSM: only PENDING_APPROVAL may transition manually to AGREED
+    if (check.row.status !== "PENDING_APPROVAL") {
+      res.status(409).json({
+        error: `Hanya negosiasi berstatus PENDING_APPROVAL yang dapat disetujui (status saat ini: ${check.row.status}).`,
+      });
+      return;
+    }
+
+    const updated = await pool.query(
+      `UPDATE negotiations
+       SET status = 'AGREED',
+           approval_note = $1,
+           approved_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, status, approved_at`,
+      [parsed.data.note || null, check.row.id]
+    );
+
+    await pool.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'HITL_APPROVED', 'INFO', $4, 'TRANSITION_TO_AGREED', $5)`,
+      [
+        makeId("log"),
+        check.row.campaign_id,
+        check.row.id,
+        check.row.creator_handle,
+        `Disetujui manual oleh ${req.user!.fullName} pada nilai ${formatIdr(Number(check.row.current_offer_amount))}.`,
+      ]
+    );
+
+    const row = updated.rows[0];
+    res.status(200).json({
+      negotiationId: row.id,
+      status: row.status,
+      approvedAt: row.approved_at,
+      contractPdfUrl: `/api/negotiations/${row.id}/contract/pdf`,
+    });
+  } catch (err) {
+    console.error("POST /api/negotiations/:negId/approve error:", err);
+    res.status(500).json({ error: "Gagal menyetujui kesepakatan." });
+  }
+});
+
+router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = rejectSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Alasan penolakan tidak valid." });
+    return;
+  }
+
+  try {
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    if (check.row.status === "AGREED") {
+      res.status(409).json({ error: "Kesepakatan yang sudah AGREED tidak dapat ditolak." });
+      return;
+    }
+
+    const nextStatus = parsed.data.reopen ? "NEGOTIATING" : "REJECTED";
+    await pool.query(
+      `UPDATE negotiations
+       SET status = $1,
+           reject_reason = $2,
+           updated_at = NOW()
+       WHERE id = $3`,
+      [nextStatus, parsed.data.reason, check.row.id]
+    );
+
+    await pool.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'HITL_REJECTED', 'INFO', $4, $5, $6)`,
+      [
+        makeId("log"),
+        check.row.campaign_id,
+        check.row.id,
+        check.row.creator_handle,
+        `TRANSITION_TO_${nextStatus}`,
+        parsed.data.reason,
+      ]
+    );
+
+    res.status(200).json({
+      negotiationId: check.row.id,
+      status: nextStatus,
+      reason: parsed.data.reason,
+    });
+  } catch (err) {
+    console.error("POST /api/negotiations/:negId/reject error:", err);
+    res.status(500).json({ error: "Gagal menolak kesepakatan." });
+  }
+});
+
+router.post("/:negId/escalate", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    if (check.row.status === "AGREED") {
+      res.status(409).json({ error: "Kesepakatan yang sudah AGREED tidak dapat dieskalasi." });
+      return;
+    }
+
+    await pool.query(
+      `UPDATE negotiations SET status = 'ESCALATED', updated_at = NOW() WHERE id = $1`,
+      [check.row.id]
+    );
+
+    await pool.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'MANUAL_ESCALATION', 'MEDIUM', $4, 'TRANSITION_TO_ESCALATED', $5)`,
+      [
+        makeId("log"),
+        check.row.campaign_id,
+        check.row.id,
+        check.row.creator_handle,
+        `Negosiasi diambil alih manual oleh ${req.user!.fullName}.`,
+      ]
+    );
+
+    res.status(200).json({
+      negotiationId: check.row.id,
+      status: "ESCALATED",
+    });
+  } catch (err) {
+    console.error("POST /api/negotiations/:negId/escalate error:", err);
+    res.status(500).json({ error: "Gagal mengeskalasi negosiasi." });
+  }
+});
+
+router.get("/:negId/contract/pdf", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    if (check.row.status !== "AGREED") {
+      res.status(409).json({ error: "Kontrak PDF hanya tersedia untuk negosiasi berstatus AGREED." });
+      return;
+    }
+
+    const row = check.row;
+    const deliverablesText = Array.isArray(row.deliverables) ? row.deliverables.join(", ") : "-";
+    const pdf = buildContractPdfBuffer([
+      "LIMETRA - KONTRAK FINAL & BUKTI GUARDRAIL",
+      "------------------------------------------------------------",
+      `ID Negosiasi   : ${row.id}`,
+      `Status         : AGREED (Human-in-the-Loop Verified)`,
+      `Brand          : ${row.brand_name}`,
+      `Kampanye       : ${row.campaign_title}`,
+      `Kreator        : ${row.creator_handle}`,
+      `Nilai Deal     : ${formatIdr(Number(row.current_offer_amount))}`,
+      `Deliverables   : ${deliverablesText}`,
+      `Usage Rights   : ${row.usage_rights_days} hari`,
+      `Trade-Off      : ${row.trade_off_applied || "-"}`,
+      `Disetujui Pada : ${row.approved_at ? new Date(row.approved_at).toISOString() : "-"}`,
+    ]);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);
+    res.status(200).send(pdf);
+  } catch (err) {
+    console.error("GET /api/negotiations/:negId/contract/pdf error:", err);
+    res.status(500).json({ error: "Gagal mengunduh kontrak PDF." });
+  }
+});
+
+export default router;

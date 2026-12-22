@@ -2,7 +2,11 @@ import cors from "cors";
 import dotenv from "dotenv";
 import express, { Request, Response } from "express";
 import { initDatabase, pool } from "./config/db";
+import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
+import campaignsRouter from "./routes/campaigns";
+import negotiateRouter from "./routes/negotiate";
+import negotiationsRouter from "./routes/negotiations";
 
 dotenv.config();
 
@@ -38,6 +42,10 @@ app.get("/api/health", async (_req: Request, res: Response) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/negotiate", negotiateRouter);
+app.use("/api/campaigns", campaignsRouter);
+app.use("/api/negotiations", negotiationsRouter);
+app.use("/api/admin", adminRouter);
 
 async function start() {
   try {

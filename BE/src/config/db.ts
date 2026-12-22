@@ -25,5 +25,86 @@ export async function initDatabase(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS system_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      kill_switch_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      kill_switch_reason TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    INSERT INTO system_settings (id, kill_switch_enabled)
+    VALUES (1, FALSE)
+    ON CONFLICT (id) DO NOTHING;
+
+    CREATE TABLE IF NOT EXISTS campaigns (
+      id VARCHAR(40) PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title VARCHAR(180) NOT NULL,
+      total_budget BIGINT NOT NULL CHECK (total_budget > 0),
+      secret_ceiling BIGINT NOT NULL CHECK (secret_ceiling > 0),
+      target_cpe INTEGER NOT NULL CHECK (target_cpe > 0),
+      deliverables JSONB NOT NULL DEFAULT '[]'::jsonb,
+      usage_rights_days INTEGER NOT NULL DEFAULT 30,
+      status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+      max_rounds INTEGER NOT NULL DEFAULT 5,
+      allow_non_cash_tradeoff BOOLEAN NOT NULL DEFAULT TRUE,
+      trade_off_rules JSONB NOT NULL DEFAULT '[{"id":"to_1","label":"+30 hari paid ads","description":"Perpanjang izin iklan berbayar 30 hari dengan kompensasi non-tunai.","cashAdjustment":0,"enabled":true}]'::jsonb,
+      auto_escalate_above_percent INTEGER NOT NULL DEFAULT 135,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS negotiations (
+      id VARCHAR(40) PRIMARY KEY,
+      campaign_id VARCHAR(40) NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      creator_handle VARCHAR(120) NOT NULL,
+      token VARCHAR(96) NOT NULL UNIQUE,
+      status VARCHAR(32) NOT NULL DEFAULT 'INVITED',
+      public_avg_engagement INTEGER NOT NULL DEFAULT 10000,
+      creator_asked_amount BIGINT NOT NULL DEFAULT 0,
+      current_offer_amount BIGINT NOT NULL DEFAULT 0,
+      rounds_used INTEGER NOT NULL DEFAULT 0,
+      trade_off_applied TEXT,
+      approval_note TEXT,
+      approved_at TIMESTAMPTZ,
+      reject_reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS negotiation_messages (
+      id VARCHAR(40) PRIMARY KEY,
+      negotiation_id VARCHAR(40) NOT NULL REFERENCES negotiations(id) ON DELETE CASCADE,
+      sender VARCHAR(24) NOT NULL,
+      body TEXT NOT NULL,
+      asked_amount BIGINT,
+      offer_amount BIGINT,
+      blocked BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id VARCHAR(40) PRIMARY KEY,
+      campaign_id VARCHAR(40) REFERENCES campaigns(id) ON DELETE SET NULL,
+      negotiation_id VARCHAR(40) REFERENCES negotiations(id) ON DELETE SET NULL,
+      type VARCHAR(64) NOT NULL,
+      severity VARCHAR(24) NOT NULL DEFAULT 'INFO',
+      creator_handle VARCHAR(120),
+      action_taken VARCHAR(64) NOT NULL,
+      detail TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS master_kols (
+      id VARCHAR(40) PRIMARY KEY,
+      handle VARCHAR(120) NOT NULL UNIQUE,
+      niche VARCHAR(80) NOT NULL,
+      public_avg_engagement INTEGER NOT NULL CHECK (public_avg_engagement >= 0),
+      reference_rate BIGINT NOT NULL CHECK (reference_rate > 0),
+      max_limit BIGINT NOT NULL CHECK (max_limit > 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 }
