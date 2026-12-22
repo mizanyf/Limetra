@@ -209,8 +209,14 @@ export default function TentangKamiPage() {
             <div className="flex items-start gap-6 sm:gap-10 max-w-xl">
               <div
                 aria-hidden="true"
-                className="mt-1 h-9 w-9 shrink-0 rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF]"
-              />
+                className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF] p-1.5"
+              >
+                <img
+                  src="/images/limetra-l-white.png"
+                  alt=""
+                  className="h-full w-full object-contain translate-x-[1px] -translate-y-[0.5px]"
+                />
+              </div>
               <div className="space-y-4">
                 <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed">
                   Di Limetra, kami membantu tim brand menegosiasikan rate card
@@ -241,6 +247,9 @@ export default function TentangKamiPage() {
               </Link>
               <Link href="/tentang-kami" className="hover:text-white transition-colors">
                 Tentang Kami
+              </Link>
+              <Link href="/dokumentasi" className="hover:text-white transition-colors">
+                Dokumentasi
               </Link>
             </nav>
           </div>
