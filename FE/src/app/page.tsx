@@ -148,12 +148,8 @@ export default function LandingPage() {
 
           <div className="hidden items-center md:flex">
             <a
-              href="#cara-kerja"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('#cara-kerja');
-              }}
-              className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-white px-5 text-[13px] font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2DD4BF]"
+              href="/masuk"
+              className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-white px-5 text-[13px] font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               Masuk
             </a>
@@ -220,11 +216,8 @@ export default function LandingPage() {
 
             <div className="mt-4 border-t border-white/10 pt-4">
               <a
-                href="#cara-kerja"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNavClick('#cara-kerja');
-                }}
+                href="/masuk"
+                onClick={() => setMobileOpen(false)}
                 className="flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 text-sm font-bold text-[#0F172A]"
               >
                 Masuk

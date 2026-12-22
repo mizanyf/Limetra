@@ -75,7 +75,7 @@ export default function TentangKamiPage() {
 
           <div className="flex items-center">
             <Link
-              href="/#cara-kerja"
+              href="/masuk"
               className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-white px-5 text-[13px] font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               Masuk
