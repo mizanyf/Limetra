@@ -22,16 +22,32 @@ export default function HeroThreeScene({ scrollProgress }: HeroThreeSceneProps) 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReducedMotion) return;
 
+    // Probe WebGL silently first so Three.js never triggers an error overlay when contexts are blocked
+    const canvas = document.createElement('canvas');
+    const gl =
+      canvas.getContext('webgl2', { alpha: true, antialias: true }) ||
+      canvas.getContext('webgl', { alpha: true, antialias: true });
+    if (!gl) return;
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
+        canvas,
+        context: gl,
         alpha: true,
         antialias: true,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
       });
     } catch {
       return;
     }
+
+    let rafId = 0;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(rafId);
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
@@ -135,7 +151,6 @@ export default function HeroThreeScene({ scrollProgress }: HeroThreeSceneProps) 
     resizeObserver.observe(container);
 
     const clock = new THREE.Clock();
-    let rafId = 0;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -175,10 +190,13 @@ export default function HeroThreeScene({ scrollProgress }: HeroThreeSceneProps) 
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
       geometry.dispose();
       material.dispose();
       spriteTexture.dispose();
       renderer.dispose();
+      // Release the WebGL context slot cleanly (important with React Strict Mode & route switches)
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
