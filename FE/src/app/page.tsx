@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useState, useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Menu, Play, X } from 'lucide-react';
 import VerticalStepperTimeline from '@/components/timeline/VerticalStepperTimeline';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
@@ -20,6 +21,89 @@ export default function LandingPage() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [heroScroll, setHeroScroll] = useState(0);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const mobileNavRef = useRef<HTMLDivElement>(null);
+  const navIndicatorRef = useRef<HTMLSpanElement>(null);
+  const navLinkRefs = useRef<Partial<Record<NavKey, HTMLAnchorElement | null>>>({});
+
+  useEffect(() => {
+    const indicator = navIndicatorRef.current;
+    if (!indicator) return;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!activeKey) {
+      if (prefersReducedMotion) {
+        gsap.set(indicator, { opacity: 0, scaleX: 0.6 });
+      } else {
+        gsap.to(indicator, { opacity: 0, scaleX: 0.6, duration: 0.2, ease: 'power2.out', overwrite: 'auto' });
+      }
+      return;
+    }
+
+    const activeEl = navLinkRefs.current[activeKey];
+    if (!activeEl) return;
+
+    const target = {
+      x: activeEl.offsetLeft,
+      width: activeEl.offsetWidth,
+      opacity: 1,
+      scaleX: 1,
+    };
+
+    if (prefersReducedMotion) {
+      gsap.set(indicator, target);
+    } else {
+      gsap.to(indicator, {
+        ...target,
+        duration: 0.36,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    }
+  }, [activeKey]);
+
+  useEffect(() => {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion || !pageRef.current) return;
+
+    gsap.registerPlugin(ScrollTrigger);
+    const ctx = gsap.context(() => {
+      const revealGroups = [
+        { selector: '.gsap-fitur-card', trigger: '#fitur', stagger: 0.07, y: 24 },
+        { selector: '.gsap-keamanan-row', trigger: '#keamanan', stagger: 0.08, y: 20 },
+        { selector: '.gsap-peran-card', trigger: '#peran', stagger: 0.08, y: 24 },
+      ];
+
+      revealGroups.forEach(({ selector, trigger, stagger, y }) => {
+        gsap.from(selector, {
+          y,
+          opacity: 0,
+          duration: 0.6,
+          stagger,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger,
+            start: 'top 80%',
+            once: true,
+          },
+        });
+      });
+    }, pageRef);
+
+    return () => ctx.revert();
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen || !mobileNavRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    gsap.fromTo(
+      mobileNavRef.current,
+      { opacity: 0, y: -8 },
+      { opacity: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform' },
+    );
+  }, [mobileOpen]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -69,7 +153,7 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-full bg-[#090514] text-text-main font-sans">
+    <div ref={pageRef} className="min-h-full bg-[#090514] text-text-main font-sans">
       <header
         className={`sticky top-0 z-40 border-b backdrop-blur-md transition-colors duration-200 ${
           scrolled
@@ -99,11 +183,21 @@ export default function LandingPage() {
             aria-label="Navigasi utama"
             className="hidden items-center gap-8 md:flex md:absolute md:left-1/2 md:-translate-x-1/2"
           >
+            <span
+              ref={navIndicatorRef}
+              data-nav-indicator="true"
+              aria-hidden="true"
+              style={{ opacity: 0 }}
+              className="pointer-events-none absolute left-0 bottom-0.5 h-[2px] rounded-full bg-white origin-center"
+            />
             {SECTION_LINKS.map((item) => {
               const isActive = activeKey === item.key;
               return (
                 <a
                   key={item.key}
+                  ref={(el) => {
+                    navLinkRefs.current[item.key] = el;
+                  }}
                   href={item.href}
                   onClick={(e) => {
                     e.preventDefault();
@@ -114,14 +208,6 @@ export default function LandingPage() {
                   }`}
                 >
                   {item.label}
-                  {isActive && (
-                    <motion.span
-                      layoutId="navbar-active-underline"
-                      aria-hidden="true"
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      className="absolute left-0 right-0 bottom-0.5 h-[2px] rounded-full bg-white"
-                    />
-                  )}
                 </a>
               );
             })}
@@ -160,16 +246,12 @@ export default function LandingPage() {
           </button>
         </div>
 
-        <AnimatePresence>
-          {mobileOpen && (
-            <motion.div
-              id="mobile-landing-nav"
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="border-t border-white/10 bg-[#0E0720]/95 px-4 pt-3 pb-5 backdrop-blur-lg md:hidden"
-            >
+        {mobileOpen && (
+          <div
+            ref={mobileNavRef}
+            id="mobile-landing-nav"
+            className="border-t border-white/10 bg-[#0E0720]/95 px-4 pt-3 pb-5 backdrop-blur-lg md:hidden"
+          >
             <nav aria-label="Navigasi seluler" className="flex flex-col gap-1">
               {SECTION_LINKS.map((item) => {
                 const isActive = activeKey === item.key;
@@ -215,9 +297,8 @@ export default function LandingPage() {
                 Masuk
               </a>
             </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+          </div>
+        )}
       </header>
 
       <main>
@@ -356,13 +437,9 @@ export default function LandingPage() {
                   desc: 'Kesepakatan tidak pernah terkirim otomatis. Deal hanya sah setelah disetujui tim Anda.',
                 },
               ].map((item, idx) => (
-                <motion.div
+                <div
                   key={idx}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{ duration: 0.45, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
-                  className="rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
+                  className="gsap-fitur-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-square overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
@@ -385,7 +462,7 @@ export default function LandingPage() {
                       {item.desc}
                     </p>
                   </div>
-                </motion.div>
+                </div>
               ))}
             </div>
           </div>
@@ -440,13 +517,9 @@ export default function LandingPage() {
                       'AI berhenti otomatis dan menyiapkan ringkasan singkat agar manajer tim bisa langsung mengambil alih.',
                   },
                 ].map((item, idx) => (
-                  <motion.div
+                  <div
                     key={idx}
-                    initial={{ opacity: 0, y: 18 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.2 }}
-                    transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
-                    className="py-8 sm:py-9 flex flex-col sm:flex-row gap-4 sm:gap-8"
+                    className="gsap-keamanan-row py-8 sm:py-9 flex flex-col sm:flex-row gap-4 sm:gap-8"
                   >
                     <div className="sm:w-32 shrink-0">
                       <span className="text-xs font-semibold text-slate-400 tracking-wide">
@@ -466,7 +539,7 @@ export default function LandingPage() {
                         {item.guardrail}
                       </p>
                     </div>
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             </div>
@@ -513,13 +586,9 @@ export default function LandingPage() {
                   desc: 'Hentikan aktivitas AI kapan saja dan tinjau seluruh catatan keamanan secara terpisah.',
                 },
               ].map((item, idx) => (
-                <motion.div
+                <div
                   key={idx}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.15 }}
-                  transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
-                  className="rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
+                  className="gsap-peran-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-[4/3] overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
                     <img
@@ -542,7 +611,7 @@ export default function LandingPage() {
                       {item.desc}
                     </p>
                   </div>
-                </motion.div>
+                </div>
               ))}
             </div>
           </div>

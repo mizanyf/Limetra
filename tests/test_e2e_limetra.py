@@ -123,13 +123,14 @@ class LimetraFrontendE2ETests(unittest.TestCase):
 
         nav_box = page.locator("header nav").first.bounding_box()
         self.assertAlmostEqual(nav_box["x"] + nav_box["width"] / 2, 720.0, delta=1.5)
-        self.assertEqual(page.locator("header nav a span[aria-hidden='true']").count(), 0)
+        indicator = page.locator("header nav [data-nav-indicator='true']")
+        self.assertEqual(float(indicator.evaluate("el => getComputedStyle(el).opacity")), 0.0)
 
-        # Scroll to #fitur and verify Framer Motion active underline renders
+        # Scroll to #fitur and verify GSAP sliding underline becomes visible
         page.locator("#fitur").scroll_into_view_if_needed()
         page.evaluate("() => { const r = document.getElementById('fitur').getBoundingClientRect(); window.scrollBy(0, r.top - 80); }")
-        page.wait_for_timeout(400)
-        self.assertEqual(page.locator("header nav a span[aria-hidden='true']").count(), 1)
+        page.wait_for_timeout(450)
+        self.assertGreater(float(indicator.evaluate("el => getComputedStyle(el).opacity")), 0.9)
         self.assertEqual(errors, [])
         page.close()
 

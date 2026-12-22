@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion } from 'framer-motion';
+import gsap from 'gsap';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
 
@@ -22,6 +22,33 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const formPanelRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (!formPanelRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        formPanelRef.current,
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out', clearProps: 'transform' },
+      );
+    });
+    return () => ctx.revert();
+  }, [mode]);
+
+  useEffect(() => {
+    if ((!errorMsg && !successMsg) || !alertRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    gsap.fromTo(
+      alertRef.current,
+      { opacity: 0, y: -6 },
+      { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out', clearProps: 'transform' },
+    );
+  }, [errorMsg, successMsg]);
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
@@ -129,12 +156,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
           </Link>
         </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto w-full max-w-[400px]"
-        >
+        <div ref={formPanelRef} className="mx-auto w-full max-w-[400px]">
           <div className={isLogin ? 'mb-8 text-center' : 'mb-5 text-center'}>
             <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.02em] text-[#090514]">
               {isLogin ? 'Selamat datang di Limetra' : 'Buat akun Limetra'}
@@ -283,35 +305,25 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
               </div>
             )}
 
-            <AnimatePresence>
-              {errorMsg && (
-                <motion.p
-                  key="auth-error"
-                  role="alert"
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.2 }}
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700"
-                >
-                  {errorMsg}
-                </motion.p>
-              )}
+            {errorMsg && (
+              <p
+                ref={alertRef}
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700"
+              >
+                {errorMsg}
+              </p>
+            )}
 
-              {successMsg && (
-                <motion.p
-                  key="auth-success"
-                  role="status"
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.2 }}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-700"
-                >
-                  {successMsg}
-                </motion.p>
-              )}
-            </AnimatePresence>
+            {successMsg && (
+              <p
+                ref={alertRef}
+                role="status"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-700"
+              >
+                {successMsg}
+              </p>
+            )}
 
             <button
               type="submit"
@@ -371,7 +383,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
               {isLogin ? 'Daftar' : 'Masuk'}
             </Link>
           </p>
-        </motion.div>
+        </div>
       </main>
     </div>
   );
