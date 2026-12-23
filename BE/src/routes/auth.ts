@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
@@ -64,7 +65,7 @@ function setAuthCookie(res: Response, token: string, remember: boolean) {
   const isProd = process.env.NODE_ENV === "production";
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: isProd ? "none" : "lax",
     secure: isProd,
     maxAge: maxAgeSeconds * 1000,
     path: "/",
@@ -199,6 +200,152 @@ router.get("/me", async (req: Request, res: Response) => {
 router.post("/logout", (_req: Request, res: Response) => {
   res.clearCookie(COOKIE_NAME, { path: "/" });
   res.status(200).json({ status: "ok" });
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Format email tidak valid."),
+});
+
+const resetPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Format email tidak valid."),
+  code: z.string().trim().regex(/^\d{6}$/, "Kode verifikasi harus 6 digit angka."),
+  newPassword: z.string().min(6, "Kata sandi baru minimal 6 karakter.").max(128),
+});
+
+async function sendResetEmailViaResend(to: string, code: string): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return false;
+
+  const fromAddress = process.env.RESEND_FROM || "Limetra <onboarding@resend.dev>";
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: fromAddress,
+      to: [to],
+      subject: "Kode Verifikasi Reset Kata Sandi Limetra",
+      html: `
+        <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+          <h2 style="margin-bottom: 8px;">Reset Kata Sandi Limetra</h2>
+          <p style="color: #475569; font-size: 14px;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda. Kode berlaku selama 15 menit.</p>
+          <div style="margin: 20px 0; padding: 14px 20px; border-radius: 12px; background: #F5F3FF; font-size: 28px; font-weight: 700; letter-spacing: 8px; text-align: center; color: #6D28D9;">
+            ${code}
+          </div>
+          <p style="color: #64748B; font-size: 12px;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
+        </div>
+      `,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    console.error("Resend email failed:", res.status, errText);
+    return false;
+  }
+  return true;
+}
+
+router.post("/forgot-password", async (req: Request, res: Response) => {
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Email tidak valid." });
+    return;
+  }
+
+  const { email } = parsed.data;
+  try {
+    const userRes = await pool.query("SELECT id, email FROM users WHERE email = $1", [email]);
+    const user = userRes.rows[0];
+
+    // Generic message so account existence isn't leaked in production
+    if (!user) {
+      res.status(200).json({
+        message: "Jika email terdaftar, kode verifikasi 6 digit telah dikirim.",
+      });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    await pool.query("UPDATE password_reset_codes SET used = TRUE WHERE user_id = $1 AND used = FALSE", [user.id]);
+    await pool.query(
+      `INSERT INTO password_reset_codes (user_id, email, code, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [user.id, email, code, expiresAt]
+    );
+
+    const emailSent = await sendResetEmailViaResend(email, code);
+    if (!emailSent) {
+      if (process.env.NODE_ENV === "production") {
+        res.status(503).json({
+          error: "Layanan email verifikasi belum dikonfigurasi. Hubungi administrator.",
+        });
+        return;
+      }
+      console.warn(
+        `[Limetra] RESEND_API_KEY belum dikonfigurasi. Email verifikasi untuk ${email} tidak terkirim.`
+      );
+      res.status(503).json({
+        error: "Layanan email belum dikonfigurasi. Isi RESEND_API_KEY di BE/.env untuk mengirim kode verifikasi.",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      message: "Kode verifikasi 6 digit telah dikirim ke email Anda.",
+      emailSent: true,
+    });
+  } catch (err) {
+    console.error("Forgot password error:", err);
+    res.status(500).json({ error: "Gagal mengirim kode verifikasi." });
+  }
+});
+
+router.post("/reset-password", async (req: Request, res: Response) => {
+  const parsed = resetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Data reset tidak valid." });
+    return;
+  }
+
+  const { email, code, newPassword } = parsed.data;
+  try {
+    const codeRes = await pool.query(
+      `SELECT id, user_id, code, expires_at, used
+       FROM password_reset_codes
+       WHERE email = $1 AND code = $2 AND used = FALSE
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [email, code]
+    );
+
+    const record = codeRes.rows[0];
+    if (!record) {
+      res.status(400).json({ error: "Kode verifikasi tidak valid atau sudah digunakan." });
+      return;
+    }
+
+    if (new Date(record.expires_at).getTime() < Date.now()) {
+      res.status(400).json({ error: "Kode verifikasi telah kedaluwarsa. Silakan minta kode baru." });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [passwordHash, record.user_id]);
+    await pool.query("UPDATE password_reset_codes SET used = TRUE WHERE user_id = $1", [record.user_id]);
+
+    res.status(200).json({
+      status: "ok",
+      message: "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.",
+    });
+  } catch (err) {
+    console.error("Reset password error:", err);
+    res.status(500).json({ error: "Gagal memperbarui kata sandi." });
+  }
 });
 
 export default router;

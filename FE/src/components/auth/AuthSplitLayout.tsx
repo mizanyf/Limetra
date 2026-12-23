@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
@@ -11,6 +12,7 @@ interface AuthSplitLayoutProps {
 }
 
 export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
+  const router = useRouter();
   const isLogin = mode === 'login';
 
   const [fullName, setFullName] = useState('');
@@ -52,6 +54,48 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
+  const getRoleDestination = (role: string, rawNext: string | null) => {
+    const safeNext =
+      rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//')
+        ? rawNext
+        : null;
+
+    if (role === 'admin') {
+      if (safeNext && safeNext.startsWith('/admin')) return safeNext;
+      return '/admin';
+    }
+
+    // Brand users must never be redirected into /admin
+    if (safeNext && safeNext.startsWith('/dashboard')) return safeNext;
+    return '/dashboard/campaigns/demo';
+  };
+
+  // Redirect already authenticated users away from /masuk & /daftar
+  useEffect(() => {
+    let active = true;
+    const stored =
+      localStorage.getItem('limetra_token') || sessionStorage.getItem('limetra_token');
+    if (!stored) return;
+
+    fetch(`${apiBase}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${stored}` },
+      credentials: 'include',
+    })
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = await res.json();
+        if (data?.user?.role) {
+          const nextParam = new URLSearchParams(window.location.search).get('next');
+          router.replace(getRoleDestination(data.user.role, nextParam));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [apiBase, router]);
+
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -87,11 +131,16 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
         }
       }
 
+      const nextParam = new URLSearchParams(window.location.search).get('next');
+      const destination = getRoleDestination(data.user.role, nextParam);
+
       setSuccessMsg(
         isLogin
-          ? `Berhasil masuk sebagai ${data.user.fullName} (${data.user.brandName}).`
-          : `Akun ${data.user.fullName} berhasil dibuat dan Anda sudah masuk.`,
+          ? `Berhasil masuk sebagai ${data.user.fullName}. Mengalihkan...`
+          : `Akun ${data.user.fullName} berhasil dibuat. Mengalihkan...`,
       );
+      router.replace(destination);
+      router.refresh();
     } catch {
       setErrorMsg(
         'Tidak dapat terhubung ke server backend. Pastikan server BE berjalan di port 4000.',
@@ -269,16 +318,12 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
             {isLogin && (
               <div className="space-y-3.5 pt-0.5">
                 <div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSuccessMsg(null);
-                      setErrorMsg('Fitur reset kata sandi belum terhubung ke backend.');
-                    }}
+                  <Link
+                    href="/lupa-sandi"
                     className="text-xs font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
                   >
                     Lupa kata sandi?
-                  </button>
+                  </Link>
                 </div>
 
                 <div className="flex items-center justify-between">

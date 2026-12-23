@@ -3,9 +3,11 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
+import { apiFetch } from "@/lib/api";
 import {
   ADMIN_KILLSWITCH_CAMPAIGNS,
   ADMIN_MASTER_KOL_LIST,
@@ -23,19 +25,54 @@ interface AdminPortalContextValue {
   kolList: AdminMasterKolItem[];
   recalibrateKol: (id: string) => void;
   flagKolAnomaly: (id: string) => void;
+  apiSynced: boolean;
 }
 
 const AdminPortalContext = createContext<AdminPortalContextValue | null>(null);
 
 export function AdminPortalProvider({ children }: { children: ReactNode }) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [globalKillSwitchOn, setGlobalKillSwitchOn] = useState(false);
+  const [globalKillSwitchOn, setGlobalKillSwitchOnState] = useState(false);
   const [campaigns, setCampaigns] = useState<AdminCampaignKillSwitch[]>(
     ADMIN_KILLSWITCH_CAMPAIGNS
   );
   const [kolList, setKolList] = useState<AdminMasterKolItem[]>(
     ADMIN_MASTER_KOL_LIST
   );
+  const [apiSynced, setApiSynced] = useState(false);
+
+  // Sync live kill-switch & ops status from BE when authenticated as admin
+  useEffect(() => {
+    let active = true;
+    async function hydrate() {
+      try {
+        const res = await apiFetch("/api/admin/ops/status");
+        if (!active || !res.ok) return;
+        const data = await res.json();
+        setGlobalKillSwitchOnState(Boolean(data.killSwitchEnabled));
+        setApiSynced(true);
+      } catch {
+        // Keep local state if not logged in as admin
+      }
+    }
+    hydrate();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function setGlobalKillSwitchOn(val: boolean) {
+    setGlobalKillSwitchOnState(val);
+    apiFetch("/api/admin/kill-switch", {
+      method: "POST",
+      body: JSON.stringify({
+        enabled: val,
+        reason: val
+          ? "Diaktifkan melalui konsol Super Admin."
+          : "Dinonaktifkan melalui konsol Super Admin.",
+      }),
+    }).catch(() => {});
+  }
 
   function toggleCampaignEngine(id: string) {
     setCampaigns((prev) =>
@@ -89,6 +126,7 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
         kolList,
         recalibrateKol,
         flagKolAnomaly,
+        apiSynced,
       }}
     >
       {children}

@@ -3,9 +3,11 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
+import { apiFetch } from "@/lib/api";
 import {
   BRAND_AGENT_BRAIN_DEFAULTS,
   BRAND_HITL_QUEUE,
@@ -37,6 +39,7 @@ interface BrandPortalContextValue {
   setManualTakeoverActive: (val: boolean) => void;
   tradeOffRules: BrandTradeOffRule[];
   toggleTradeOffRule: (id: string) => void;
+  apiSynced: boolean;
 }
 
 const BrandPortalContext = createContext<BrandPortalContextValue | null>(null);
@@ -69,6 +72,70 @@ export function BrandPortalProvider({
   const [tradeOffRules, setTradeOffRules] = useState<BrandTradeOffRule[]>(
     BRAND_TRADEOFF_RULES
   );
+  const [apiSynced, setApiSynced] = useState(false);
+
+  // Sync live campaign config & negotiations from BE when authenticated
+  useEffect(() => {
+    let active = true;
+    async function hydrate() {
+      try {
+        const campRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`);
+        if (!active || !campRes.ok) return;
+
+        const data = await campRes.json();
+        setApiSynced(true);
+        if (Array.isArray(data.negotiations) && data.negotiations.length > 0) {
+          setSessions((prev) =>
+            data.negotiations.map(
+              (n: {
+                id: string;
+                creatorHandle: string;
+                currentOfferAmount: number;
+                publicAvgEngagement: number;
+                tradeOffApplied: string | null;
+                status: BrandNegotiationSession["status"];
+              }, idx: number) => {
+                const fallback = prev[idx] || BRAND_RECENT_SESSIONS[0];
+                const estCpe = Math.round(
+                  Number(n.currentOfferAmount || 0) /
+                    Math.max(Number(n.publicAvgEngagement || 1), 1)
+                );
+                return {
+                  ...fallback,
+                  id: n.id,
+                  creatorHandle: n.creatorHandle,
+                  sessionName: `Sesi ${n.creatorHandle}`,
+                  currentOfferIdr: Number(n.currentOfferAmount || 0),
+                  projectedCpeIdr: estCpe,
+                  tradeOff: n.tradeOffApplied || fallback.tradeOff,
+                  status: n.status,
+                };
+              }
+            )
+          );
+        }
+
+        const brainRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/agent-brain`);
+        if (!active || !brainRes.ok) return;
+        const brain = await brainRes.json();
+        if (typeof brain.secretCeiling === "number") {
+          setSecretCeilingIdr(brain.secretCeiling);
+        }
+        if (typeof brain.targetCpe === "number") {
+          setTargetMaxCpeIdr(brain.targetCpe);
+        }
+        if (typeof brain.autoEscalateAbovePercent === "number") {
+          setEscalationThresholdPct(brain.autoEscalateAbovePercent);
+        }
+      } catch {
+        // Keep graceful local preview state if API unreachable
+      }
+    }
+    hydrate();
+    return () => {
+      active = false;
+    };
+  }, [campaignId]);
 
   const pendingHitlCount = hitlQueue.filter(
     (item) => item.status === "PENDING_APPROVAL"
@@ -93,6 +160,10 @@ export function BrandPortalProvider({
         return { ...item, status: "AGREED" };
       })
     );
+    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ note: "Disetujui manual melalui Antrean HITL." }),
+    }).catch(() => {});
   }
 
   function requestHitlRevision(id: string) {
@@ -103,6 +174,10 @@ export function BrandPortalProvider({
         return { ...item, status: "NEGOTIATING" };
       })
     );
+    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason: "Perlu revisi penawaran.", reopen: true }),
+    }).catch(() => {});
   }
 
   function takeoverHitlSession(id: string) {
@@ -113,6 +188,10 @@ export function BrandPortalProvider({
         return { ...item, status: "ESCALATED" };
       })
     );
+    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/escalate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }).catch(() => {});
   }
 
   function takeoverSessionById(sessionId: string) {
@@ -132,12 +211,30 @@ export function BrandPortalProvider({
           : item
       )
     );
+    apiFetch(`/api/negotiations/${encodeURIComponent(sessionId)}/escalate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }).catch(() => {});
   }
 
   function toggleTradeOffRule(id: string) {
-    setTradeOffRules((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
-    );
+    setTradeOffRules((prev) => {
+      const next = prev.map((r) =>
+        r.id === id ? { ...r, enabled: !r.enabled } : r
+      );
+      apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/agent-brain`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          tradeOffRules: next.map((r) => ({
+            id: r.id,
+            label: r.name,
+            description: r.description,
+            enabled: r.enabled,
+          })),
+        }),
+      }).catch(() => {});
+      return next;
+    });
   }
 
   return (
@@ -163,6 +260,7 @@ export function BrandPortalProvider({
         setManualTakeoverActive,
         tradeOffRules,
         toggleTradeOffRule,
+        apiSynced,
       }}
     >
       {children}

@@ -2,6 +2,8 @@ import cors from "cors";
 import dotenv from "dotenv";
 import express, { Request, Response } from "express";
 import { initDatabase, pool } from "./config/db";
+import { seedDefaults } from "./config/seed";
+import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
 import campaignsRouter from "./routes/campaigns";
@@ -12,11 +14,20 @@ dotenv.config();
 
 const app = express();
 const port = Number(process.env.PORT) || 4000;
-const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+const frontendOrigins = (process.env.FRONTEND_URL || "http://localhost:3000")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: frontendUrl,
+    origin: (origin, callback) => {
+      if (!origin || frontendOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error("Origin tidak diizinkan oleh CORS."));
+    },
     credentials: true,
   })
 );
@@ -47,9 +58,16 @@ app.use("/api/campaigns", campaignsRouter);
 app.use("/api/negotiations", negotiationsRouter);
 app.use("/api/admin", adminRouter);
 
+// Global JSON 404 & Error middleware
+app.use(notFoundHandler);
+app.use(errorHandler);
+
 async function start() {
   try {
     await initDatabase();
+    if (process.env.NODE_ENV !== "production" && process.env.SEED_DEMO_DATA !== "false") {
+      await seedDefaults();
+    }
     app.listen(port, () => {
       console.log(`Limetra backend running on http://localhost:${port}`);
     });
