@@ -1,0 +1,105 @@
+"use client";
+
+import {
+  createContext,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ADMIN_KILLSWITCH_CAMPAIGNS,
+  ADMIN_MASTER_KOL_LIST,
+  type AdminCampaignKillSwitch,
+  type AdminMasterKolItem,
+} from "@/lib/mock/admin.mock";
+
+interface AdminPortalContextValue {
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  globalKillSwitchOn: boolean;
+  setGlobalKillSwitchOn: (val: boolean) => void;
+  campaigns: AdminCampaignKillSwitch[];
+  toggleCampaignEngine: (id: string) => void;
+  kolList: AdminMasterKolItem[];
+  recalibrateKol: (id: string) => void;
+  flagKolAnomaly: (id: string) => void;
+}
+
+const AdminPortalContext = createContext<AdminPortalContextValue | null>(null);
+
+export function AdminPortalProvider({ children }: { children: ReactNode }) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const [globalKillSwitchOn, setGlobalKillSwitchOn] = useState(false);
+  const [campaigns, setCampaigns] = useState<AdminCampaignKillSwitch[]>(
+    ADMIN_KILLSWITCH_CAMPAIGNS
+  );
+  const [kolList, setKolList] = useState<AdminMasterKolItem[]>(
+    ADMIN_MASTER_KOL_LIST
+  );
+
+  function toggleCampaignEngine(id: string) {
+    setCampaigns((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextRunning = !item.running;
+        return {
+          ...item,
+          running: nextRunning,
+          statusNote: nextRunning
+            ? "Engine Normal"
+            : "Dijeda Sementara (Manual)",
+        };
+      })
+    );
+  }
+
+  function recalibrateKol(id: string) {
+    setKolList((prev) =>
+      prev.map((kol) =>
+        kol.id === id
+          ? {
+              ...kol,
+              calibrationStatus: "TERKALIBRASI",
+              consistencyPct: Math.min(98, kol.consistencyPct + 3),
+            }
+          : kol
+      )
+    );
+  }
+
+  function flagKolAnomaly(id: string) {
+    setKolList((prev) =>
+      prev.map((kol) =>
+        kol.id === id
+          ? { ...kol, calibrationStatus: "ANOMALI ER" }
+          : kol
+      )
+    );
+  }
+
+  return (
+    <AdminPortalContext.Provider
+      value={{
+        searchQuery,
+        setSearchQuery,
+        globalKillSwitchOn,
+        setGlobalKillSwitchOn,
+        campaigns,
+        toggleCampaignEngine,
+        kolList,
+        recalibrateKol,
+        flagKolAnomaly,
+      }}
+    >
+      {children}
+    </AdminPortalContext.Provider>
+  );
+}
+
+export function useAdminPortal() {
+  const ctx = useContext(AdminPortalContext);
+  if (!ctx) {
+    throw new Error("useAdminPortal must be used inside AdminPortalProvider");
+  }
+  return ctx;
+}
