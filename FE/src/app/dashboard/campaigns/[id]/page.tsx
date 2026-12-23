@@ -122,8 +122,8 @@ export default function BrandCampaignOverviewPage() {
             Ringkasan Kampanye
           </h1>
           <p className="text-[13px] text-[#526075] mt-0.5">
-            Pantau kepatuhan CPE, kompensasi non-tunai, dan sesi negosiasi aktif
-            pada Campaign Aktif.
+            Pantau biaya per interaksi (CPE), benefit non-tunai, dan seluruh
+            negosiasi yang sedang berjalan.
           </p>
         </div>
 
@@ -176,10 +176,10 @@ export default function BrandCampaignOverviewPage() {
         <div className="xl:col-span-4 rounded-[14px] bg-white border border-[#EAECEF] p-5 flex flex-col justify-between gap-5">
           <div>
             <h2 className="text-[14px] font-semibold text-[#111827]">
-              Ringkasan Trade-Off
+              Benefit Non-Tunai
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5">
-              Distribusi kompensasi non-tunai untuk menjaga biaya tunai tetap
+              Tambahan non-tunai yang dipakai untuk menjaga biaya tunai tetap
               aman ({period.toLowerCase()}).
             </p>
           </div>
@@ -208,19 +208,19 @@ export default function BrandCampaignOverviewPage() {
           <div className="space-y-3.5 pt-1">
             <div className="border-t border-[#F1F3F7] pt-3.5 text-[12px] leading-relaxed text-[#475569]">
               <span className="font-semibold text-[#111827]">
-                Efisiensi Tunai:
+                Penghematan Tunai:
               </span>{" "}
-              8 dari 12 sesi terjaga di bawah batas CPE lewat kompensasi
-              non-tunai.
+              8 dari 12 negosiasi tetap di bawah target CPE berkat tambahan
+              benefit non-tunai.
             </div>
 
             <div className="pt-3 border-t border-[#F1F3F7] flex items-center justify-between text-[12px]">
-              <span className="text-[#526075]">Konfigurasi aturan trade-off</span>
+              <span className="text-[#526075]">Atur benefit & batas tawar</span>
               <Link
                 href={`/dashboard/campaigns/${campaignId}/agent-brain`}
                 className="font-semibold text-[#5B21B6] hover:underline"
               >
-                Buka Agent Brain
+                Atur Negosiasi
               </Link>
             </div>
           </div>
@@ -231,17 +231,18 @@ export default function BrandCampaignOverviewPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[#F1F3F7]">
           <div>
             <h2 className="text-[14px] font-semibold text-[#111827]">
-              Sesi Negosiasi Terbaru
+              Negosiasi Terbaru
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5">
-              Pantau status negosiasi, proyeksi CPE, dan intervensi manual.
+              Pantau status negosiasi, perkiraan CPE, atau ambil alih chat kapan
+              saja.
             </p>
           </div>
           <Link
             href={`/dashboard/campaigns/${campaignId}/hitl`}
             className="text-[12px] font-semibold text-[#5B21B6] hover:underline shrink-0"
           >
-            Buka Antrean HITL
+            Tinjau Antrean
           </Link>
         </div>
 
@@ -253,7 +254,7 @@ export default function BrandCampaignOverviewPage() {
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Nominal Publik</th>
                 <th className="py-3 px-4">Proyeksi CPE</th>
-                <th className="py-3 px-4">Trade-Off</th>
+                <th className="py-3 px-4">Benefit Non-Tunai</th>
                 <th className="py-3 px-5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -323,7 +324,7 @@ export default function BrandCampaignOverviewPage() {
                               onClick={() => setTakeoverTarget(row)}
                               className="text-[12px] font-medium text-[#526075] hover:text-[#111827] transition-colors"
                             >
-                              Takeover
+                              Ambil Alih
                             </button>
                           ) : (
                             <span className="text-[12px] text-[#64748B]">
@@ -363,7 +364,7 @@ export default function BrandCampaignOverviewPage() {
                   Buat Magic Link Kreator
                 </h2>
                 <p className="text-[12px] text-[#526075] mt-0.5">
-                  Kreator masuk langsung tanpa login dan tanpa akses ke plafon
+                  Kreator masuk langsung tanpa login dan tanpa akses ke batas anggaran
                   internal Brand.
                 </p>
               </div>
@@ -541,7 +542,7 @@ export default function BrandCampaignOverviewPage() {
                 onClick={confirmTakeover}
                 className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
               >
-                Konfirmasi Takeover
+                Ya, Ambil Alih
               </button>
             </div>
           </div>

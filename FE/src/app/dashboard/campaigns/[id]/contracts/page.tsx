@@ -26,7 +26,7 @@ export default function BrandContractsPage() {
           liveSession.status === "AGREED"
             ? ("Terverifikasi" as const)
             : liveSession.status === "PENDING_APPROVAL"
-              ? ("Menunggu Otorisasi" as const)
+              ? ("Menunggu Persetujuan" as const)
               : ("Terkunci" as const),
       };
     });
@@ -50,11 +50,11 @@ export default function BrandContractsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Kontrak PDF & Sertifikat Audit
+          Kontrak PDF & Ringkasan Verifikasi
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          Repositori kontrak kampanye beserta ringkasan bukti kelayakan
-          guardrail untuk setiap sesi.
+          Kumpulan kontrak kampanye beserta ringkasan pemeriksaan batas anggaran
+          untuk setiap negosiasi.
         </p>
       </div>
 
@@ -69,7 +69,7 @@ export default function BrandContractsPage() {
               [
                 { id: "ALL", label: "Semua" },
                 { id: "AGREED", label: "Siap Unduh" },
-                { id: "PENDING_APPROVAL", label: "Menunggu HITL" },
+                { id: "PENDING_APPROVAL", label: "Menunggu Persetujuan" },
                 { id: "NEGOTIATING", label: "Terkunci" },
               ] as { id: ContractFilter; label: string }[]
             ).map((tab) => {

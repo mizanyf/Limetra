@@ -63,7 +63,7 @@ const INITIAL_TAKEOVER_SESSIONS: TakeoverSessionItem[] = [
       {
         id: "t-4",
         sender: "ai",
-        text: "Kesepakatan tercatat di Rp 1.950.000 (CPE Rp 494) dan sedang menunggu otorisasi manual Brand Manager.",
+        text: "Kesepakatan tercatat di Rp 1.950.000 (CPE Rp 494) dan sedang menunggu persetujuan manual Brand Manager.",
         time: "14:21 WIB",
       },
     ],
@@ -79,7 +79,7 @@ const INITIAL_TAKEOVER_SESSIONS: TakeoverSessionItem[] = [
       {
         id: "t-5",
         sender: "ai",
-        text: "Halo @kreator. Penawaran awal untuk Campaign Aktif adalah Rp 1.850.000 dengan target tayang 14 hari pasca-approval.",
+        text: "Halo @kreator. Penawaran awal untuk kampanye ini adalah Rp 1.850.000 dengan target tayang 14 hari setelah disetujui.",
         time: "10:40 WIB",
       },
       {
@@ -218,7 +218,7 @@ export default function BrandTakeoverPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Takeover Sesi Manual
+          Ambil Alih Chat
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
           Ambil alih percakapan negosiasi secara langsung saat kreator membutuhkan

@@ -44,12 +44,12 @@ export function ContractPdfPreview({
         (item) => `- ${item.quantity} ${item.label} (${item.detail})`
       ),
       "",
-      "Trade-Off Non-Tunai:",
+      "Benefit Non-Tunai:",
       ...contract.tradeOffSummary.map((item) => `- ${item}`),
       "",
       `Status Sertifikat : ${contract.auditCertificateStatus}`,
       `Hash Verifikasi   : ${contract.auditHash}`,
-      `Disahkan Oleh     : ${contract.approvedBy ?? "Menunggu Otorisasi HITL"}`,
+      `Disahkan Oleh     : ${contract.approvedBy ?? "Menunggu Persetujuan Brand"}`,
       `Waktu Pengesahan  : ${contract.approvedAt ?? contract.updatedAt}`,
     ].join("\n");
 
@@ -124,7 +124,7 @@ export function ContractPdfPreview({
                 ? "Ringkasan Diunduh"
                 : isAgreed
                   ? "Unduh Kontrak PDF"
-                  : "Menunggu AGREED"}
+                  : "Menunggu Disetujui"}
             </span>
           </button>
         </div>
@@ -205,7 +205,7 @@ export function ContractPdfPreview({
 
           <div>
             <h4 className="text-[12px] font-semibold text-[#111827] mb-1.5">
-              Kompensasi Trade-Off Non-Tunai
+              Benefit Non-Tunai
             </h4>
             <ul className="space-y-1 text-[12px] text-[#374151]">
               {contract.tradeOffSummary.map((line) => (
@@ -233,7 +233,7 @@ export function ContractPdfPreview({
                 <p className="text-[11px] text-[#065F46] tabular-nums">
                   {contract.approvedBy
                     ? `Disahkan manual oleh ${contract.approvedBy} pada ${contract.approvedAt}`
-                    : "Menunggu otorisasi manual Brand Manager untuk mengunci status AGREED."}
+                    : "Menunggu persetujuan manual Brand Manager untuk menyelesaikan kesepakatan."}
                 </p>
               </div>
             </div>

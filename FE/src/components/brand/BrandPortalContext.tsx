@@ -162,7 +162,7 @@ export function BrandPortalProvider({
     );
     apiFetch(`/api/negotiations/${encodeURIComponent(id)}/approve`, {
       method: "POST",
-      body: JSON.stringify({ note: "Disetujui manual melalui Antrean HITL." }),
+      body: JSON.stringify({ note: "Disetujui manual melalui Antrean Persetujuan." }),
     }).catch(() => {});
   }
 

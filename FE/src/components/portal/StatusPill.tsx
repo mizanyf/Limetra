@@ -19,12 +19,26 @@ const STATUS_STYLES: Record<GuardrailBadgeStatus, string> = {
   "ANOMALI ER": "bg-[#FFF1F2] text-[#BE123C]",
 };
 
+const STATUS_LABELS: Record<GuardrailBadgeStatus, string> = {
+  NEGOTIATING: "Negosiasi",
+  PENDING_APPROVAL: "Menunggu",
+  AGREED: "Disetujui",
+  ESCALATED: "Eskalasi",
+  VALID: "Valid",
+  LOLOS: "Lolos",
+  DIBLOKIR: "Diblokir",
+  DIJEDA: "Dijeda",
+  PULIH: "Pulih",
+  TERKALIBRASI: "Terkalibrasi",
+  "ANOMALI ER": "Anomali ER",
+};
+
 export function StatusPill({ status, className = "" }: StatusPillProps) {
   return (
     <span
       className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap ${STATUS_STYLES[status]} ${className}`}
     >
-      {status}
+      {STATUS_LABELS[status]}
     </span>
   );
 }

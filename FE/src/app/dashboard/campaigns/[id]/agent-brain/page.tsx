@@ -23,11 +23,11 @@ export default function BrandAgentBrainPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Agent Brain & Policy Guardrail
+          Aturan Negosiasi AI
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          Konfigurasi parameter finansial terisolasi dan aturan kompensasi
-          non-tunai untuk Campaign Aktif.
+          Atur batas anggaran rahasia, target CPE, dan pilihan benefit non-tunai
+          untuk kampanye ini.
         </p>
       </div>
 
@@ -36,18 +36,18 @@ export default function BrandAgentBrainPage() {
           <section className="rounded-[14px] bg-white border border-[#EAECEF] p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F1F3F7]">
               <h2 className="text-[14px] font-semibold text-[#111827]">
-                Parameter Plafon & Target CPE
+                Batas Anggaran & Target CPE
               </h2>
               <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#5B21B6]">
                 <Lock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Terisolasi dari AI</span>
+                <span>Dirahasiakan dari AI</span>
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block space-y-1.5">
                 <span className="text-[12px] font-medium text-[#475569]">
-                  Plafon Rahasia Internal (IDR)
+                  Batas Maksimal Anggaran Internal (IDR)
                 </span>
                 <input
                   type="number"
@@ -113,7 +113,7 @@ export default function BrandAgentBrainPage() {
           <section className="rounded-[14px] bg-white border border-[#EAECEF] p-5 space-y-4">
             <div className="pb-3 border-b border-[#F1F3F7]">
               <h2 className="text-[14px] font-semibold text-[#111827]">
-                Matriks Trade-Off Non-Tunai
+                Matriks Benefit Non-Tunai
               </h2>
               <p className="text-[12px] text-[#526075] mt-0.5 tabular-nums">
                 Konsesi yang boleh ditawarkan agar biaya tunai tetap di bawah{" "}
@@ -221,7 +221,7 @@ export default function BrandAgentBrainPage() {
               />
               <div>
                 <p className="text-[13px] font-semibold text-[#111827]">
-                  Mode Takeover Manual
+                  Mode Ambil Alih Manual
                 </p>
                 <p className="text-[12px] text-[#526075] leading-relaxed">
                   {manualTakeoverActive
@@ -235,7 +235,7 @@ export default function BrandAgentBrainPage() {
               type="button"
               role="switch"
               aria-checked={manualTakeoverActive}
-              aria-label="Aktifkan Mode Takeover Manual"
+              aria-label="Aktifkan Mode Ambil Alih Manual"
               onClick={() => setManualTakeoverActive(!manualTakeoverActive)}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
                 manualTakeoverActive

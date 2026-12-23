@@ -46,29 +46,29 @@ export default function BrandHitlQueuePage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Antrean Otorisasi HITL
+          Antrean Persetujuan
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          AI tidak dapat mengunci status AGREED secara otomatis. Tinjau setiap
-          kesepakatan sebelum menerbitkan kontrak PDF.
+          AI tidak bisa menyetujui kesepakatan secara otomatis. Periksa setiap
+          hasil negosiasi sebelum kontrak PDF diterbitkan.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <section
-          aria-label="Daftar antrean HITL"
+          aria-label="Daftar antrean persetujuan"
           className="lg:col-span-5 xl:col-span-4 rounded-[14px] bg-white border border-[#EAECEF] overflow-hidden"
         >
           <div
             role="tablist"
-            aria-label="Filter status antrean HITL"
+            aria-label="Filter status antrean persetujuan"
             className="flex items-center gap-4 border-b border-[#EAECEF] px-4"
           >
             {(
               [
                 {
                   id: "PENDING_APPROVAL",
-                  label: `Otorisasi (${counts.PENDING_APPROVAL})`,
+                  label: `Menunggu (${counts.PENDING_APPROVAL})`,
                 },
                 { id: "ESCALATED", label: `Eskalasi (${counts.ESCALATED})` },
                 { id: "AGREED", label: `Disetujui (${counts.AGREED})` },
@@ -144,13 +144,13 @@ export default function BrandHitlQueuePage() {
         </section>
 
         <section
-          aria-label="Panel keputusan otorisasi"
+          aria-label="Panel keputusan persetujuan"
           className="lg:col-span-7 xl:col-span-8 rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-5"
         >
           {!activeItem ? (
             <div className="py-16 text-center text-[13px] text-[#526075]">
               Pilih salah satu sesi di daftar sebelah kiri untuk meninjau
-              rincian otorisasi HITL.
+              rincian persetujuan.
             </div>
           ) : (
             <>
@@ -160,7 +160,7 @@ export default function BrandHitlQueuePage() {
                     {activeItem.sessionName}
                   </h2>
                   <p className="text-[12px] text-[#526075] mt-0.5">
-                    Campaign Aktif, verifikasi 3 lapis guardrail
+                    Kampanye Aktif, 3 pemeriksaan keamanan
                   </p>
                 </div>
                 <StatusPill status={activeItem.status} />
@@ -169,7 +169,7 @@ export default function BrandHitlQueuePage() {
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 pb-4 border-b border-[#F1F3F7] text-[12.5px] font-medium">
                 <span className="inline-flex items-center gap-1.5 text-[#047857]">
                   <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Pre-LLM Clean</span>
+                  <span>Pesan Aman</span>
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 ${
@@ -179,8 +179,8 @@ export default function BrandHitlQueuePage() {
                   <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>
                     {activeItem.ceilingSafe
-                      ? "Plafon Rahasia Aman"
-                      : "Melewati Plafon Internal"}
+                      ? "Dalam Batas Anggaran"
+                      : "Melewati Batas Anggaran"}
                   </span>
                 </span>
                 <span
@@ -234,7 +234,7 @@ export default function BrandHitlQueuePage() {
               <div className="space-y-3 pb-4 border-b border-[#F1F3F7]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-[13px] font-semibold text-[#111827]">
-                    Trade-Off Non-Tunai dan Cuplikan Percakapan
+                    Benefit Non-Tunai dan Cuplikan Chat
                   </h3>
                   <span className="text-[12px] font-semibold text-[#5B21B6]">
                     {activeItem.tradeOffAgreed}
@@ -268,7 +268,7 @@ export default function BrandHitlQueuePage() {
                   className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 transition-colors"
                 >
                   <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Takeover Manual</span>
+                  <span>Ambil Alih Chat</span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -287,7 +287,7 @@ export default function BrandHitlQueuePage() {
                     className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] disabled:bg-[#CBD5E1] disabled:text-[#475569] transition-colors"
                   >
                     {activeItem.status === "AGREED"
-                      ? "Sudah Disahkan (AGREED)"
+                      ? "Sudah Disetujui"
                       : "Setujui Deal & Terbitkan Kontrak"}
                   </button>
                 </div>

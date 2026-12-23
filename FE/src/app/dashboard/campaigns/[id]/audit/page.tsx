@@ -32,11 +32,11 @@ export default function BrandAuditPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Audit Log Kampanye
+          Riwayat Audit Kampanye
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          Catatan kronologis setiap validasi CPE, blokir pra-LLM, dan otorisasi
-          manual HITL.
+          Catatan lengkap setiap pemeriksaan CPE, pesan yang ditahan otomatis,
+          dan persetujuan manual tim Anda.
         </p>
       </div>
 
@@ -48,13 +48,13 @@ export default function BrandAuditPage() {
           tone="slate"
         />
         <KpiCard
-          label="Blokir Pre-LLM"
+          label="Pesan Ditahan"
           value="03"
           sublabel="Pesan manipulatif ditahan"
           tone="rose"
         />
         <KpiCard
-          label="Kebocoran Plafon"
+          label="Kebocoran Anggaran"
           value="0"
           sublabel="Isolasi penuh di luar AI"
           tone="emerald"
@@ -71,10 +71,10 @@ export default function BrandAuditPage() {
             {(
               [
                 { id: "ALL", label: "Semua" },
-                { id: "PRE_LLM_BLOCK", label: "Pre-LLM" },
-                { id: "CPE_CHECK", label: "CPE Check" },
-                { id: "TRADE_OFF", label: "Trade-Off" },
-                { id: "HITL_APPROVE", label: "HITL" },
+                { id: "PRE_LLM_BLOCK", label: "Pesan Ditahan" },
+                { id: "CPE_CHECK", label: "Cek CPE" },
+                { id: "TRADE_OFF", label: "Benefit Non-Tunai" },
+                { id: "HITL_APPROVE", label: "Persetujuan" },
               ] as { id: CategoryFilter; label: string }[]
             ).map((tab) => {
               const active = category === tab.id;
@@ -198,7 +198,7 @@ export default function BrandAuditPage() {
               <div className="space-y-1.5 pt-0.5">
                 <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#047857]">
                   <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Verifikasi Isolasi Plafon</span>
+                  <span>Verifikasi Kerahasiaan Anggaran</span>
                 </div>
                 <p className="text-[12.5px] text-[#374151] leading-relaxed">
                   {activeEntry.isolationNote}

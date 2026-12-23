@@ -8,27 +8,27 @@ const BRAND_TEAM_MEMBERS = [
     id: "tm-1",
     initials: "BM",
     roleTitle: "Brand Manager",
-    scope: "Otorisasi HITL, Takeover Manual, Plafon Internal",
+    scope: "Persetujuan Akhir, Ambil Alih Chat, Batas Anggaran",
     access: "Pemilik",
   },
   {
     id: "tm-2",
     initials: "CO",
     roleTitle: "Campaign Operations",
-    scope: "Pantau Sesi, Antrean HITL, Undang Kreator",
+    scope: "Pantau Sesi, Antrean Persetujuan, Undang Kreator",
     access: "Editor",
   },
   {
     id: "tm-3",
     initials: "FL",
     roleTitle: "Finance Reviewer",
-    scope: "Kontrak PDF, Sertifikat Audit, Log Kampanye",
+    scope: "Kontrak PDF, Ringkasan Verifikasi, Riwayat Audit",
     access: "Baca Saja",
   },
 ];
 
 export default function BrandSettingsPage() {
-  const [campaignName, setCampaignName] = useState("Campaign Aktif");
+  const [campaignName, setCampaignName] = useState("Kampanye Aktif");
   const [platformScope, setPlatformScope] = useState("TikTok & Instagram");
   const [publishWindow, setPublishWindow] = useState("14 Hari pasca-approval");
 
@@ -49,7 +49,7 @@ export default function BrandSettingsPage() {
           Pengaturan Kampanye
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          Kelola informasi kampanye, preferensi notifikasi HITL, dan hak akses tim
+          Kelola informasi kampanye, notifikasi persetujuan, dan hak akses tim
           Brand.
         </p>
       </div>
@@ -109,7 +109,7 @@ export default function BrandSettingsPage() {
           <section className="rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-5">
             <div className="pb-3 border-b border-[#F1F3F7]">
               <h2 className="text-[14px] font-semibold text-[#111827]">
-                Notifikasi & Otomatisasi HITL
+                Notifikasi & Otomatisasi Persetujuan
               </h2>
             </div>
 
@@ -117,8 +117,8 @@ export default function BrandSettingsPage() {
               {[
                 {
                   id: "notify-hitl",
-                  title: "Notifikasi Antrean HITL",
-                  desc: "Kirim peringatan instan saat @kreator menyetujui penawaran dan menunggu otorisasi manual.",
+                  title: "Notifikasi Antrean Persetujuan",
+                  desc: "Kirim peringatan instan saat @kreator menyetujui penawaran dan menunggu persetujuan manual.",
                   checked: notifyHitl,
                   toggle: () => setNotifyHitl((v) => !v),
                 },
@@ -195,7 +195,7 @@ export default function BrandSettingsPage() {
               Daftar Akses Tim Brand
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5">
-              Pembagian hak akses persetujuan kontrak dan visibilitas plafon
+              Pembagian hak akses persetujuan kontrak dan akses batas anggaran
               internal.
             </p>
           </div>
@@ -229,8 +229,8 @@ export default function BrandSettingsPage() {
           <div className="pt-3 border-t border-[#F1F3F7] flex items-start gap-2 text-[12px] text-[#475569]">
             <ShieldCheck className="w-4 h-4 text-[#047857] shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
             <span>
-              Hanya peran Pemilik yang dapat mengubah nilai plafon rahasia dan
-              mengesahkan kontrak final ke status AGREED.
+              Hanya peran Pemilik yang dapat mengubah batas anggaran rahasia dan
+              menyetujui kontrak final.
             </span>
           </div>
         </aside>

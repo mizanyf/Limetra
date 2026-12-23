@@ -38,14 +38,14 @@ function BrandShellInner({ children }: { children: ReactNode }) {
           icon: <LayoutGrid size={17} strokeWidth={1.5} aria-hidden="true" />,
         },
         {
-          label: "Antrean HITL",
+          label: "Antrean Persetujuan",
           href: `${base}/hitl`,
           badgeText: String(pendingHitlCount).padStart(2, "0"),
           badgeTone: "violet",
           icon: <ShieldCheck size={17} strokeWidth={1.5} aria-hidden="true" />,
         },
         {
-          label: "Agent Brain",
+          label: "Aturan Negosiasi AI",
           href: `${base}/agent-brain`,
           icon: <SlidersHorizontal size={17} strokeWidth={1.5} aria-hidden="true" />,
         },
@@ -70,7 +70,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
       label: "KONTROL",
       items: [
         {
-          label: "Takeover Sesi",
+          label: "Ambil Alih Chat",
           href: `${base}/takeover`,
           icon: <UserCheck size={17} strokeWidth={1.5} aria-hidden="true" />,
         },
@@ -85,21 +85,21 @@ function BrandShellInner({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceShell
-      switcherLabel="Campaign Aktif"
+      switcherLabel="Kampanye Aktif"
       navGroups={navGroups}
       profileInitials="BM"
       profileName="Brand Manager"
       profileRole="Pemilik Kampanye"
       roleLabel="Portal Brand"
       topbarStatusText={
-        manualTakeoverActive ? "Mode Takeover Manual" : "Guardrail Aktif"
+        manualTakeoverActive ? "Chat Diambil Alih" : "Batas Anggaran Aktif"
       }
       topbarStatusTone={manualTakeoverActive ? "amber" : "emerald"}
-      searchPlaceholder="Cari sesi @kreator atau status..."
+      searchPlaceholder="Cari @kreator atau status..."
       searchValue={searchQuery}
       onSearchChange={setSearchQuery}
-      helpTitle="Portal Brand & Otorisasi HITL"
-      helpDescription="Seluruh plafon rahasia dikunci pada mesin deterministik server dan tidak pernah dibagikan ke LLM maupun Portal Kreator. Transisi ke AGREED wajib melalui otorisasi manual Brand Manager."
+      helpTitle="Panduan Portal Brand"
+      helpDescription="Batas anggaran rahasia disimpan aman di server dan tidak pernah dibagikan ke AI maupun kreator. Setiap kesepakatan baru bisa resmi disetujui setelah Anda meninjau dan mengeklik Setujui."
     >
       {children}
     </WorkspaceShell>

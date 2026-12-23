@@ -61,10 +61,10 @@ export function BrandCpeChart() {
       <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <div>
           <h2 className="text-[14px] font-semibold text-[#111827]">
-            Tren Proyeksi CPE vs Target Plafon
+            Tren Biaya per Interaksi (CPE)
           </h2>
           <p className="text-[12px] text-[#526075] mt-0.5">
-            Rata-rata biaya per engagement mingguan terjaga di bawah batas Rp 500
+            Rata-rata CPE mingguan terjaga di bawah target Rp 500
           </p>
         </div>
         <div className="flex items-center gap-4 text-[11px] font-medium">

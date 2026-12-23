@@ -36,7 +36,7 @@ export interface ContractDocumentData {
   engagementRate: number;
   deliverables: ContractDeliverableItem[];
   tradeOffSummary: string[];
-  auditCertificateStatus: "Terverifikasi" | "Menunggu Otorisasi" | "Terkunci";
+  auditCertificateStatus: "Terverifikasi" | "Menunggu Persetujuan" | "Terkunci";
   auditHash: string;
   approvedBy?: string;
   approvedAt?: string;
