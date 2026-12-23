@@ -18,8 +18,23 @@ import {
   type BrandTradeOffRule,
 } from "@/lib/mock/brand.mock";
 
+export interface CampaignSummary {
+  id: string;
+  title: string;
+  status: string;
+}
+
+interface CreateCampaignInput {
+  title: string;
+  totalBudget: number;
+  secretCeiling: number;
+  targetCpe: number;
+}
+
 interface BrandPortalContextValue {
   campaignId: string;
+  campaigns: CampaignSummary[];
+  createCampaign: (input: CreateCampaignInput) => Promise<{ ok: true; campaign: CampaignSummary } | { ok: false; error: string }>;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   sessions: BrandNegotiationSession[];
@@ -51,6 +66,7 @@ export function BrandPortalProvider({
   campaignId: string;
   children: ReactNode;
 }) {
+  const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [sessions, setSessions] = useState<BrandNegotiationSession[]>(
     BRAND_RECENT_SESSIONS
@@ -73,6 +89,55 @@ export function BrandPortalProvider({
     BRAND_TRADEOFF_RULES
   );
   const [apiSynced, setApiSynced] = useState(false);
+
+  // Sync live campaign list from BE
+  useEffect(() => {
+    let active = true;
+    async function loadCampaigns() {
+      try {
+        const res = await apiFetch("/api/campaigns");
+        if (!active || !res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.campaigns)) {
+          setCampaigns(
+            data.campaigns.map((c: { id: string; title: string; status: string }) => ({
+              id: c.id,
+              title: c.title,
+              status: c.status,
+            }))
+          );
+        }
+      } catch {
+        // Fallback silently when previewing offline
+      }
+    }
+    loadCampaigns();
+    return () => {
+      active = false;
+    };
+  }, [campaignId]);
+
+  async function createCampaign(input: CreateCampaignInput) {
+    try {
+      const res = await apiFetch("/api/campaigns", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.campaign) {
+        return { ok: false as const, error: data.error || "Gagal membuat kampanye baru." };
+      }
+      const created: CampaignSummary = {
+        id: data.campaign.id,
+        title: data.campaign.title,
+        status: data.campaign.status,
+      };
+      setCampaigns((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+      return { ok: true as const, campaign: created };
+    } catch {
+      return { ok: false as const, error: "Tidak dapat terhubung ke server." };
+    }
+  }
 
   // Sync live campaign config & negotiations from BE when authenticated
   useEffect(() => {
@@ -241,6 +306,8 @@ export function BrandPortalProvider({
     <BrandPortalContext.Provider
       value={{
         campaignId,
+        campaigns,
+        createCampaign,
         searchQuery,
         setSearchQuery,
         sessions,

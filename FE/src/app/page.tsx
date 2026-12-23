@@ -6,6 +6,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Menu, Play, X } from 'lucide-react';
 import VerticalStepperTimeline from '@/components/timeline/VerticalStepperTimeline';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
+import { apiFetch, clearStoredToken, getStoredToken } from '@/lib/api';
 
 type NavKey = 'fitur' | 'keamanan' | 'peran' | 'cara-kerja';
 
@@ -21,7 +22,34 @@ export default function LandingPage() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [heroScroll, setHeroScroll] = useState(0);
+  const [dashboardHref, setDashboardHref] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    const token = getStoredToken();
+    if (!token) return;
+
+    apiFetch('/api/auth/me')
+      .then(async (res) => {
+        if (!active) return;
+        if (!res.ok) {
+          clearStoredToken();
+          setDashboardHref(null);
+          return;
+        }
+        const data = await res.json();
+        const role = data?.user?.role;
+        setDashboardHref(
+          role === 'admin' ? '/admin' : '/dashboard/campaigns/demo'
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
   const mobileNavRef = useRef<HTMLDivElement>(null);
   const navIndicatorRef = useRef<HTMLSpanElement>(null);
   const navLinkRefs = useRef<Partial<Record<NavKey, HTMLAnchorElement | null>>>({});
@@ -221,10 +249,10 @@ export default function LandingPage() {
 
           <div className="hidden items-center md:flex">
             <a
-              href="/masuk"
+              href={dashboardHref ?? '/masuk'}
               className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-white px-5 text-[13px] font-bold text-[#0F172A] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
-              Masuk
+              {dashboardHref ? 'Dashboard Saya' : 'Masuk'}
             </a>
           </div>
 
@@ -290,11 +318,11 @@ export default function LandingPage() {
 
             <div className="mt-4 border-t border-white/10 pt-4">
               <a
-                href="/masuk"
+                href={dashboardHref ?? '/masuk'}
                 onClick={() => setMobileOpen(false)}
                 className="flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 text-sm font-bold text-[#0F172A]"
               >
-                Masuk
+                {dashboardHref ? 'Dashboard Saya' : 'Masuk'}
               </a>
             </div>
           </div>

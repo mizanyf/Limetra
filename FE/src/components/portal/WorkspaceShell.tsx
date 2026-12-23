@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 import {
   Bell,
   HelpCircle,
@@ -32,6 +33,7 @@ export interface SidebarNavGroup {
 interface WorkspaceShellProps {
   switcherLabel: string;
   switcherDot?: "emerald" | "rose";
+  switcherSlot?: ReactNode;
   navGroups: SidebarNavGroup[];
   profileInitials: string;
   profileName: string;
@@ -50,6 +52,7 @@ interface WorkspaceShellProps {
 export function WorkspaceShell({
   switcherLabel,
   switcherDot,
+  switcherSlot,
   navGroups,
   profileInitials,
   profileName,
@@ -65,10 +68,13 @@ export function WorkspaceShell({
   children,
 }: WorkspaceShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -76,11 +82,26 @@ export function WorkspaceShell({
         setMobileOpen(false);
         setHelpOpen(false);
         setNotifOpen(false);
+        setLogoutOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  async function handleConfirmLogout() {
+    setLoggingOut(true);
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Tetap bersihkan sesi lokal jika request gagal
+    } finally {
+      clearStoredToken();
+      setLoggingOut(false);
+      setLogoutOpen(false);
+      router.push("/");
+    }
+  }
 
   const dotColorClass =
     topbarStatusTone === "rose"
@@ -107,28 +128,40 @@ export function WorkspaceShell({
     const isIconOnly = !isMobile && collapsed;
 
     return (
-      <div className="flex flex-col justify-between h-full px-3.5 py-5">
+      <div className={`flex flex-col justify-between h-full py-5 ${isIconOnly ? "px-2.5" : "px-3.5"}`}>
         <div className="space-y-5">
-          <div className="flex items-center justify-between px-1 min-h-[36px]">
+          <div
+            className={`flex items-center min-h-[36px] ${
+              isIconOnly ? "flex-col justify-center gap-3 px-0" : "justify-between px-1"
+            }`}
+          >
             <Link
               href="/"
-              className="flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD] rounded-md"
+              title={isIconOnly ? "Kembali ke Beranda Limetra" : undefined}
+              className={
+                isIconOnly
+                  ? "flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD] rounded-md"
+                  : "inline-flex h-10 items-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD]"
+              }
               aria-label="Kembali ke Beranda Limetra"
             >
-              <Image
-                src="/LogoLimetra.svg"
-                alt=""
-                width={23}
-                height={28}
-                unoptimized
-                priority
-                className="h-7 w-auto object-contain shrink-0"
-              />
-              {!isIconOnly ? (
-                <span className="text-[16px] font-semibold tracking-tight text-white leading-none">
-                  Limetra
-                </span>
-              ) : null}
+              {isIconOnly ? (
+                <Image
+                  src="/LogoLimetra.svg"
+                  alt=""
+                  width={23}
+                  height={28}
+                  unoptimized
+                  priority
+                  className="h-7 w-auto object-contain shrink-0"
+                />
+              ) : (
+                <img
+                  src="/LogoLimetra.png"
+                  alt="Limetra"
+                  className="h-[64px] w-auto max-w-none shrink-0 object-contain"
+                />
+              )}
             </Link>
 
             {isMobile ? (
@@ -146,7 +179,8 @@ export function WorkspaceShell({
                 onClick={() => setCollapsed((prev) => !prev)}
                 aria-expanded={!collapsed}
                 aria-label={collapsed ? "Buka sidebar" : "Ciutkan sidebar"}
-                className="p-1.5 rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.06] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
+                title={collapsed ? "Buka sidebar" : "Ciutkan sidebar"}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
               >
                 {collapsed ? (
                   <PanelLeftOpen size={17} strokeWidth={1.5} aria-hidden="true" />
@@ -158,30 +192,34 @@ export function WorkspaceShell({
           </div>
 
           {!isIconOnly ? (
-            <div className="flex items-center justify-between h-10 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] transition-colors text-[13px] font-medium text-[#F3F4F6]">
-              <span className="flex items-center gap-2 truncate">
-                {switcherDot ? (
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      switcherDot === "rose" ? "bg-[#F43F5E]" : "bg-[#10B981]"
-                    }`}
-                  />
-                ) : null}
-                <span className="truncate">{switcherLabel}</span>
-              </span>
-              <span className="text-[11px] font-medium text-[#94A3B8] shrink-0">
-                Aktif
-              </span>
-            </div>
+            switcherSlot ?? (
+              <div className="flex items-center justify-between h-10 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] transition-colors text-[13px] font-medium text-[#F3F4F6]">
+                <span className="flex items-center gap-2 truncate">
+                  {switcherDot ? (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        switcherDot === "rose" ? "bg-[#F43F5E]" : "bg-[#10B981]"
+                      }`}
+                    />
+                  ) : null}
+                  <span className="truncate">{switcherLabel}</span>
+                </span>
+                <span className="text-[11px] font-medium text-[#94A3B8] shrink-0">
+                  Aktif
+                </span>
+              </div>
+            )
           ) : null}
 
-          <nav aria-label={`Navigasi ${roleLabel}`} className="space-y-6">
-            {navGroups.map((group) => (
+          <nav aria-label={`Navigasi ${roleLabel}`} className={isIconOnly ? "space-y-3" : "space-y-6"}>
+            {navGroups.map((group, groupIdx) => (
               <div key={group.label} className="space-y-1.5">
                 {!isIconOnly ? (
-                  <p className="px-3 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                  <p className="px-3 text-[11px] font-medium uppercase tracking-wider text-slate-500 whitespace-nowrap">
                     {group.label}
                   </p>
+                ) : groupIdx > 0 ? (
+                  <div className="h-px bg-white/[0.08] mx-2 mb-2" aria-hidden="true" />
                 ) : null}
                 <ul className="space-y-0.5">
                   {group.items.map((item) => {
@@ -240,10 +278,13 @@ export function WorkspaceShell({
         <div className="pt-3.5 border-t border-white/[0.08]">
           <div
             className={`flex items-center ${
-              isIconOnly ? "justify-center" : "justify-between"
-            } gap-2.5`}
+              isIconOnly ? "flex-col justify-center gap-2.5" : "justify-between gap-2.5"
+            }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="flex items-center gap-2.5 min-w-0"
+              title={isIconOnly ? `${profileName} — ${profileRole}` : undefined}
+            >
               <div className="w-8 h-8 rounded-full bg-[#261E40] text-[#DDD6FE] text-[12px] font-semibold flex items-center justify-center shrink-0">
                 {profileInitials}
               </div>
@@ -258,16 +299,15 @@ export function WorkspaceShell({
                 </div>
               ) : null}
             </div>
-            {!isIconOnly ? (
-              <Link
-                href="/"
-                aria-label="Keluar ke Beranda"
-                title="Keluar ke Beranda"
-                className="p-2 rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
-              >
-                <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-              </Link>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => setLogoutOpen(true)}
+              aria-label="Keluar dari akun"
+              title="Keluar"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
@@ -278,7 +318,7 @@ export function WorkspaceShell({
     <div className="min-h-screen flex bg-[#F7F8FB] text-[#111827]">
       <aside
         className={`hidden lg:flex flex-col shrink-0 bg-[#0E0B18] border-r border-white/[0.08] transition-[width] duration-200 ${
-          collapsed ? "w-[72px]" : "w-[248px]"
+          collapsed ? "w-[72px] overflow-hidden" : "w-[248px]"
         }`}
       >
         <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
@@ -467,6 +507,59 @@ export function WorkspaceShell({
                 className="rounded-[10px] bg-[#6D28D9] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {logoutOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#090514]/55"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="portal-logout-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="portal-logout-title"
+                  className="text-[16px] font-semibold text-[#111827]"
+                >
+                  Keluar dari Akun?
+                </h2>
+                <p className="text-[13px] text-[#526075] mt-1 leading-relaxed">
+                  Sesi Anda akan diakhiri dan Anda perlu masuk kembali untuk
+                  mengakses dashboard.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogoutOpen(false)}
+                aria-label="Tutup dialog keluar"
+                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6]"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setLogoutOpen(false)}
+                disabled={loggingOut}
+                className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLogout}
+                disabled={loggingOut}
+                className="h-10 px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60"
+              >
+                {loggingOut ? "Keluar..." : "Ya, Keluar"}
               </button>
             </div>
           </div>

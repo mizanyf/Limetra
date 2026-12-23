@@ -1,20 +1,323 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
+  Check,
+  ChevronDown,
   FileText,
   LayoutGrid,
+  Plus,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
+  X,
 } from "lucide-react";
 import {
   WorkspaceShell,
   type SidebarNavGroup,
 } from "@/components/portal/WorkspaceShell";
 import { BrandPortalProvider, useBrandPortal } from "./BrandPortalContext";
+
+function BrandCampaignSwitcher({
+  onOpenCreate,
+}: {
+  onOpenCreate: () => void;
+}) {
+  const router = useRouter();
+  const { campaignId, campaigns } = useBrandPortal();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const items =
+    campaigns.length > 0
+      ? campaigns
+      : [{ id: campaignId, title: "Peluncuran Q1", status: "ACTIVE" }];
+
+  const activeCampaign =
+    items.find((c) => c.id === campaignId) ?? items[0];
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="w-full h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.08] flex items-center justify-between gap-2 text-[13px] font-medium text-[#F3F4F6] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
+      >
+        <span className="truncate">{activeCampaign.title}</span>
+        <ChevronDown
+          size={15}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className={`shrink-0 text-[#94A3B8] transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          aria-label="Pilih kampanye"
+          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-xl bg-[#181329] border border-white/[0.10] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-1.5 space-y-0.5"
+        >
+          <div className="max-h-52 overflow-y-auto space-y-0.5">
+            {items.map((camp) => {
+              const isSelected = camp.id === campaignId;
+              return (
+                <button
+                  key={camp.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    setOpen(false);
+                    if (camp.id !== campaignId) {
+                      router.push(`/dashboard/campaigns/${encodeURIComponent(camp.id)}`);
+                    }
+                  }}
+                  className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-[13px] transition-colors ${
+                    isSelected
+                      ? "bg-white/[0.10] text-white font-medium"
+                      : "text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white"
+                  }`}
+                >
+                  <span className="truncate">{camp.title}</span>
+                  {isSelected ? (
+                    <Check size={14} strokeWidth={2} className="shrink-0 text-[#C4B5FD]" aria-hidden="true" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-1 mt-1 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenCreate();
+              }}
+              className="w-full px-2.5 py-2 rounded-lg flex items-center gap-2 text-left text-[13px] font-medium text-[#DDD6FE] hover:bg-white/[0.06] hover:text-white transition-colors"
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+              <span>Buat kampanye baru</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CreateCampaignModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { createCampaign } = useBrandPortal();
+  const [title, setTitle] = useState("");
+  const [totalBudget, setTotalBudget] = useState("25000000");
+  const [secretCeiling, setSecretCeiling] = useState("2500000");
+  const [targetCpe, setTargetCpe] = useState("500");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+
+    const trimmed = title.trim();
+    if (trimmed.length < 3) {
+      setError("Nama kampanye minimal 3 karakter.");
+      return;
+    }
+
+    const total = Number(totalBudget);
+    const ceiling = Number(secretCeiling);
+    const cpe = Number(targetCpe);
+    if (!total || total <= 0 || !ceiling || ceiling <= 0 || !cpe || cpe <= 0) {
+      setError("Semua angka anggaran dan target CPE harus lebih dari 0.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await createCampaign({
+      title: trimmed,
+      totalBudget: total,
+      secretCeiling: ceiling,
+      targetCpe: cpe,
+    });
+    setSubmitting(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+
+    setTitle("");
+    onClose();
+    router.push(`/dashboard/campaigns/${encodeURIComponent(result.campaign.id)}`);
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-campaign-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
+      <div
+        className="fixed inset-0 bg-[#090514]/55"
+        onClick={onClose}
+      />
+      <div className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2
+              id="create-campaign-title"
+              className="text-[17px] font-semibold text-[#111827]"
+            >
+              Buat Kampanye Baru
+            </h2>
+            <p className="text-[12.5px] text-[#526075] mt-0.5">
+              Atur nama dan batas anggaran rahasia untuk negosiasi AI.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup modal buat kampanye"
+            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6]"
+          >
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-[12.5px] font-medium text-[#374151]">
+              Nama Kampanye
+            </span>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Contoh: Ramadan 2026"
+              className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] focus:border-[#6D28D9] focus:outline-none"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#374151]">
+                Total Anggaran (Rp)
+              </span>
+              <input
+                type="number"
+                required
+                min={100000}
+                step={100000}
+                value={totalBudget}
+                onChange={(e) => setTotalBudget(e.target.value)}
+                className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
+              />
+            </label>
+
+            <label className="block space-y-1.5">
+              <span className="text-[12.5px] font-medium text-[#374151]">
+                Target CPE (Rp)
+              </span>
+              <input
+                type="number"
+                required
+                min={10}
+                step={10}
+                value={targetCpe}
+                onChange={(e) => setTargetCpe(e.target.value)}
+                className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-[12.5px] font-medium text-[#374151]">
+              Batas Rahasia per Kreator (Rp)
+            </span>
+            <input
+              type="number"
+              required
+              min={100000}
+              step={50000}
+              value={secretCeiling}
+              onChange={(e) => setSecretCeiling(e.target.value)}
+              className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
+            />
+          </label>
+
+          {error ? (
+            <p className="text-[12.5px] font-medium text-[#BE123C]">{error}</p>
+          ) : null}
+
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC]"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="h-10 px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60"
+            >
+              {submitting ? "Menyimpan..." : "Simpan Kampanye"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 function BrandShellInner({ children }: { children: ReactNode }) {
   const {
@@ -24,6 +327,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     pendingHitlCount,
     manualTakeoverActive,
   } = useBrandPortal();
+  const [createOpen, setCreateOpen] = useState(false);
 
   const base = `/dashboard/campaigns/${campaignId}`;
 
@@ -84,25 +388,35 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   ];
 
   return (
-    <WorkspaceShell
-      switcherLabel="Kampanye Aktif"
-      navGroups={navGroups}
-      profileInitials="BM"
-      profileName="Brand Manager"
-      profileRole="Pemilik Kampanye"
-      roleLabel="Portal Brand"
-      topbarStatusText={
-        manualTakeoverActive ? "Chat Diambil Alih" : "Batas Anggaran Aktif"
-      }
-      topbarStatusTone={manualTakeoverActive ? "amber" : "emerald"}
-      searchPlaceholder="Cari @kreator atau status..."
-      searchValue={searchQuery}
-      onSearchChange={setSearchQuery}
-      helpTitle="Panduan Portal Brand"
-      helpDescription="Batas anggaran rahasia disimpan aman di server dan tidak pernah dibagikan ke AI maupun kreator. Setiap kesepakatan baru bisa resmi disetujui setelah Anda meninjau dan mengeklik Setujui."
-    >
-      {children}
-    </WorkspaceShell>
+    <>
+      <WorkspaceShell
+        switcherLabel="Kampanye"
+        switcherSlot={
+          <BrandCampaignSwitcher onOpenCreate={() => setCreateOpen(true)} />
+        }
+        navGroups={navGroups}
+        profileInitials="BM"
+        profileName="Brand Manager"
+        profileRole="Pemilik Kampanye"
+        roleLabel="Portal Brand"
+        topbarStatusText={
+          manualTakeoverActive ? "Chat Diambil Alih" : "Batas Anggaran Aktif"
+        }
+        topbarStatusTone={manualTakeoverActive ? "amber" : "emerald"}
+        searchPlaceholder="Cari @kreator atau status..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        helpTitle="Panduan Portal Brand"
+        helpDescription="Batas anggaran rahasia disimpan aman di server dan tidak pernah dibagikan ke AI maupun kreator. Setiap kesepakatan baru bisa resmi disetujui setelah Anda meninjau dan mengeklik Setujui."
+      >
+        {children}
+      </WorkspaceShell>
+
+      <CreateCampaignModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+      />
+    </>
   );
 }
 
