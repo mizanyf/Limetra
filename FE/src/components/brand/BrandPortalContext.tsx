@@ -145,7 +145,15 @@ export function BrandPortalProvider({
     async function hydrate() {
       try {
         const campRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`);
-        if (!active || !campRes.ok) return;
+        if (!active) return;
+        
+        if (!campRes.ok) {
+          // Campaign not found or access denied → redirect to dashboard
+          if (typeof window !== 'undefined') {
+            window.location.href = '/dashboard';
+          }
+          return;
+        }
 
         const data = await campRes.json();
         setApiSynced(true);
