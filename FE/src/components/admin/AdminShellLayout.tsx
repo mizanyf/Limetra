@@ -83,7 +83,7 @@ function AdminShellInner({ children }: { children: ReactNode }) {
       topbarStatusText={
         globalKillSwitchOn ? "Kill-Switch Global Aktif" : "Engine Normal"
       }
-      topbarStatusTone={globalKillSwitchOn ? "rose" : "emerald"}
+      showAlertBadge={globalKillSwitchOn}
       searchPlaceholder="Cari event, KOL, atau sesi..."
       searchValue={searchQuery}
       onSearchChange={setSearchQuery}

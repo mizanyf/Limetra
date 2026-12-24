@@ -38,9 +38,9 @@ interface WorkspaceShellProps {
   profileInitials: string;
   profileName: string;
   profileRole: string;
-  roleLabel: string;
+  roleLabel: string; // Required for aria-labels
   topbarStatusText: string;
-  topbarStatusTone?: "emerald" | "rose" | "amber";
+  showAlertBadge?: boolean;
   searchPlaceholder: string;
   searchValue: string;
   onSearchChange: (value: string) => void;
@@ -59,7 +59,7 @@ export function WorkspaceShell({
   profileRole,
   roleLabel,
   topbarStatusText,
-  topbarStatusTone = "emerald",
+  showAlertBadge = false,
   searchPlaceholder,
   searchValue,
   onSearchChange,
@@ -102,20 +102,6 @@ export function WorkspaceShell({
       router.push("/");
     }
   }
-
-  const dotColorClass =
-    topbarStatusTone === "rose"
-      ? "bg-[#BE123C]"
-      : topbarStatusTone === "amber"
-        ? "bg-[#D97706]"
-        : "bg-[#10B981]";
-
-  const statusTextClass =
-    topbarStatusTone === "rose"
-      ? "text-[#BE123C]"
-      : topbarStatusTone === "amber"
-        ? "text-[#B45309]"
-        : "text-[#047857]";
 
   function isActiveItem(item: SidebarNavItem) {
     if (item.exact) {
@@ -317,11 +303,11 @@ export function WorkspaceShell({
   return (
     <div className="min-h-screen flex bg-[#F7F8FB] text-[#111827]">
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-[#0E0B18] border-r border-white/[0.08] transition-[width] duration-200 ${
+        className={`hidden lg:flex flex-col shrink-0 bg-[#0E0B18] border-r border-white/[0.08] transition-[width] duration-200 sticky top-0 h-screen ${
           collapsed ? "w-[72px] overflow-hidden" : "w-[248px]"
         }`}
       >
-        <div className="sticky top-0 h-screen">{renderSidebarContent(false)}</div>
+        {renderSidebarContent(false)}
       </aside>
 
       {mobileOpen ? (
@@ -371,12 +357,15 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3.5 shrink-0 relative">
-            <div className="hidden sm:flex items-center gap-2">
-              <span className={`w-1.5 h-1.5 rounded-full ${dotColorClass}`} />
-              <span className={`text-[12px] font-medium ${statusTextClass}`}>
-                {topbarStatusText}
-              </span>
-            </div>
+            {/* Alert-Only Badge: hanya muncul saat showAlertBadge === true */}
+            {showAlertBadge ? (
+              <div className="hidden sm:flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-amber-50 border border-amber-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                <span className="text-[12px] font-medium text-amber-800">
+                  {topbarStatusText}
+                </span>
+              </div>
+            ) : null}
 
             <div className="relative">
               <button
@@ -433,12 +422,6 @@ export function WorkspaceShell({
             >
               <HelpCircle className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
             </button>
-
-            <div className="hidden sm:block h-[18px] w-px bg-[#E5E7EB]" />
-
-            <span className="hidden sm:inline text-[12px] font-medium text-[#4B5563]">
-              {roleLabel}
-            </span>
           </div>
         </header>
 

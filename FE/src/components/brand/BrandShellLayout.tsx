@@ -400,9 +400,9 @@ function BrandShellInner({ children }: { children: ReactNode }) {
         profileRole="Pemilik Kampanye"
         roleLabel="Portal Brand"
         topbarStatusText={
-          manualTakeoverActive ? "Chat Diambil Alih" : "Batas Anggaran Aktif"
+          manualTakeoverActive ? "Chat Diambil Alih" : "Sistem Berjalan Normal"
         }
-        topbarStatusTone={manualTakeoverActive ? "amber" : "emerald"}
+        showAlertBadge={manualTakeoverActive}
         searchPlaceholder="Cari @kreator atau status..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
