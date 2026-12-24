@@ -22,12 +22,14 @@ export default function DashboardRedirectPage() {
         const data = await res.json();
         if (data.campaigns?.[0]?.id) {
           router.push(`/dashboard/campaigns/${data.campaigns[0].id}`);
+          return; // Exit early, don't set loading state
         } else {
           // No campaigns yet - show empty state
           setNoCampaigns(true);
           setLoading(false);
         }
-      } catch {
+      } catch (err) {
+        console.error('Dashboard redirect error:', err);
         router.push("/masuk");
       }
     }
