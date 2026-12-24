@@ -50,12 +50,9 @@ export default function DashboardRedirectPage() {
           <p className="text-gray-600 mb-6">
             Buat kampanye pertama Anda untuk mulai bernegosiasi dengan kreator.
           </p>
-          <a
-            href="/dashboard/campaigns/new"
-            className="inline-block px-6 py-3 bg-violet-600 text-white font-medium rounded-lg hover:bg-violet-700"
-          >
-            Buat Kampanye
-          </a>
+          <p className="text-sm text-gray-500">
+            Gunakan tombol "+ Buat Kampanye" di navbar untuk membuat kampanye baru.
+          </p>
         </div>
       </div>
     );
