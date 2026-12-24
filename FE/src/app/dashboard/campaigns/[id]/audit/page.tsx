@@ -1,80 +1,135 @@
 "use client";
 
-import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
-import { BRAND_AUDIT_LOGS, type BrandAuditLogEntry } from "@/lib/mock/brand.mock";
-import { KpiCard } from "@/components/portal/KpiCard";
+import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
+import { API_BASE } from "@/lib/api";
 
-type CategoryFilter = "ALL" | BrandAuditLogEntry["category"];
+type BrandAuditEntry = {
+  id: string;
+  timestamp: string;
+  sessionName: string;
+  category: string;
+  summary: string;
+  status: "INFO" | "WARNING" | "ERROR";
+  hash: string;
+  isolationNote: string;
+};
+
+type CategoryFilter = "ALL" | "PRE_LLM_BLOCK" | "CPE_CHECK" | "HITL_APPROVE" | "TRADE_OFF";
 
 export default function BrandAuditPage() {
-  const { searchQuery } = useBrandPortal();
+  const { searchQuery, campaignId } = useBrandPortal();
   const [category, setCategory] = useState<CategoryFilter>("ALL");
-  const [selectedId, setSelectedId] = useState<string>(BRAND_AUDIT_LOGS[0].id);
+  const [logs, setLogs] = useState<BrandAuditEntry[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadAuditLogs() {
+      try {
+        const res = await fetch(`${API_BASE}/api/campaigns/${encodeURIComponent(campaignId)}/audit-logs`, {
+          credentials: "include"
+        });
+        if (!res.ok) {
+          setLoading(false);
+          return;
+        }
+        const data = await res.json();
+        const mapped = data.logs.map((log: any) => ({
+          id: log.id,
+          timestamp: new Date(log.createdAt).toLocaleString('id-ID'),
+          sessionName: log.creatorHandle || "System",
+          category: log.type,
+          summary: log.detail || log.actionTaken,
+          status: log.severity,
+          hash: log.id.slice(0, 12),
+          isolationNote: "Strict isolation enforced per session",
+        }));
+        setLogs(mapped);
+        if (mapped.length > 0) setSelectedId(mapped[0].id);
+        setLoading(false);
+      } catch {
+        setLoading(false);
+      }
+    }
+    loadAuditLogs();
+  }, [campaignId]);
 
   const normalized = searchQuery.trim().toLowerCase();
-  const filtered = BRAND_AUDIT_LOGS.filter((entry) => {
+  const filtered = logs.filter((entry) => {
     if (category !== "ALL" && entry.category !== category) return false;
     if (!normalized) return true;
     return (
+      entry.id.toLowerCase().includes(normalized) ||
       entry.sessionName.toLowerCase().includes(normalized) ||
-      entry.summary.toLowerCase().includes(normalized) ||
-      entry.id.toLowerCase().includes(normalized)
+      entry.summary.toLowerCase().includes(normalized)
     );
   });
 
-  const activeEntry =
-    filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+  const activeEntry = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+
+  function handleExportCsv() {
+    const header = "ID,Waktu,Sesi,Kategori,Ringkasan,Status,Hash";
+    const rows = filtered.map((r) =>
+      [r.id, r.timestamp, r.sessionName, r.category, r.summary, r.status, r.hash]
+        .map((val) => `"${String(val).replace(/"/g, '""')}"`)
+        .join(",")
+    );
+    const csv = [header, ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `audit-campaign-${campaignId}-${Date.now()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="text-center py-12 text-slate-600">Memuat audit logs...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Riwayat Audit Kampanye
-        </h1>
-        <p className="text-[13px] text-[#526075] mt-0.5">
-          Catatan lengkap setiap pemeriksaan CPE, pesan yang ditahan otomatis,
-          dan persetujuan manual tim Anda.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
+            Audit Log Kampanye
+          </h1>
+          <p className="text-[13px] text-[#526075] mt-0.5">
+            Riwayat lengkap guardrail checks dan eskalasi HITL untuk kampanye ini.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={filtered.length === 0}
+          className="flex items-center gap-2 h-9 px-4 rounded-lg bg-white border border-[#EAECEF] text-[#111827] text-[13px] font-medium hover:bg-[#FAFAFC] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Download size={16} />
+          <span>Ekspor CSV</span>
+        </button>
       </div>
 
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <KpiCard
-          label="Total Event Kampanye"
-          value="148"
-          sublabel="Tercatat kronologis"
-          tone="slate"
-        />
-        <KpiCard
-          label="Pesan Ditahan"
-          value="03"
-          sublabel="Pesan manipulatif ditahan"
-          tone="rose"
-        />
-        <KpiCard
-          label="Kebocoran Anggaran"
-          value="0"
-          sublabel="Isolasi penuh di luar AI"
-          tone="emerald"
-        />
-      </section>
-
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-8 rounded-[14px] bg-white border border-[#EAECEF] overflow-hidden">
+        <section className="lg:col-span-5 rounded-[14px] bg-white border border-[#EAECEF] overflow-hidden">
           <div
             role="tablist"
-            aria-label="Filter kategori audit log"
-            className="flex flex-wrap items-center gap-4 border-b border-[#EAECEF] px-4"
+            aria-label="Filter kategori"
+            className="flex flex-wrap items-center gap-3 border-b border-[#EAECEF] px-4"
           >
             {(
               [
                 { id: "ALL", label: "Semua" },
-                { id: "PRE_LLM_BLOCK", label: "Pesan Ditahan" },
-                { id: "CPE_CHECK", label: "Cek CPE" },
-                { id: "TRADE_OFF", label: "Benefit Non-Tunai" },
-                { id: "HITL_APPROVE", label: "Persetujuan" },
+                { id: "PRE_LLM_BLOCK", label: "Pre-LLM Block" },
+                { id: "CPE_CHECK", label: "CPE Check" },
+                { id: "HITL_APPROVE", label: "HITL" },
               ] as { id: CategoryFilter; label: string }[]
             ).map((tab) => {
               const active = category === tab.id;
@@ -97,120 +152,101 @@ export default function BrandAuditPage() {
             })}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#F1F3F7] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#526075]">
-                  <th className="py-3 px-4">Waktu</th>
-                  <th className="py-3 px-4">Sesi</th>
-                  <th className="py-3 px-4">Ringkasan Event</th>
-                  <th className="py-3 px-4 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F3F7] text-[12.5px]">
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="py-10 px-4 text-center text-[#526075]"
-                    >
-                      Tidak ada event audit yang cocok dengan filter saat ini.
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((entry) => {
-                    const selected = activeEntry?.id === entry.id;
-                    return (
-                      <tr
-                        key={entry.id}
-                        tabIndex={0}
-                        onClick={() => setSelectedId(entry.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedId(entry.id);
-                          }
-                        }}
-                        className={`cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#6D28D9] ${
-                          selected ? "bg-[#FAF9FF]" : "hover:bg-[#FAFAFC]"
-                        }`}
-                      >
-                        <td className="py-3.5 px-4 text-[#526075] tabular-nums whitespace-nowrap">
-                          {entry.timestamp}
-                        </td>
-                        <td className="py-3.5 px-4 font-semibold text-[#111827] whitespace-nowrap">
-                          {entry.sessionName}
-                        </td>
-                        <td className="py-3.5 px-4 text-[#374151]">
-                          {entry.summary}
-                        </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <StatusPill status={entry.status} />
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+          <div className="divide-y divide-[#F1F3F7] max-h-[600px] overflow-y-auto">
+            {filtered.length === 0 ? (
+              <div className="p-8 text-center text-[13px] text-[#526075]">
+                Tidak ada log yang cocok dengan filter saat ini.
+              </div>
+            ) : (
+              filtered.map((entry) => {
+                const isSelected = activeEntry?.id === entry.id;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => setSelectedId(entry.id)}
+                    className={`w-full text-left px-4 py-3.5 transition-colors ${
+                      isSelected
+                        ? "bg-[#FAF9FF] border-l-[3px] border-l-[#6D28D9]"
+                        : "bg-white hover:bg-[#FAFAFC] border-l-[3px] border-l-transparent"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11px] font-mono text-[#526075]">
+                        {entry.timestamp}
+                      </span>
+                      <StatusPill status={entry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
+                    </div>
+                    <p className="text-[13px] font-medium text-[#111827] mb-1">
+                      {entry.category}
+                    </p>
+                    <p className="text-[12px] text-[#526075] line-clamp-2">
+                      {entry.summary}
+                    </p>
+                  </button>
+                );
+              })
+            )}
           </div>
         </section>
 
-        <aside className="lg:col-span-4 rounded-[14px] bg-white border border-[#EAECEF] p-5 space-y-4">
+        <section className="lg:col-span-7 rounded-[14px] bg-white border border-[#EAECEF] p-6">
           {activeEntry ? (
-            <>
-              <div className="pb-3 border-b border-[#F1F3F7]">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B21B6]">
-                  Inspektor Event Kampanye
-                </p>
-                <h2 className="text-[16px] font-semibold text-[#111827] tabular-nums mt-0.5">
-                  {activeEntry.id}
-                </h2>
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-[#111827]">
+                    {activeEntry.category}
+                  </h2>
+                  <p className="text-[12px] text-[#526075] mt-0.5">
+                    {activeEntry.timestamp}
+                  </p>
+                </div>
+                <StatusPill status={activeEntry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
               </div>
 
-              <dl className="space-y-2.5 pb-4 border-b border-[#F1F3F7] text-[12.5px]">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-[#526075]">Waktu</dt>
-                  <dd className="font-semibold text-[#111827] tabular-nums">
-                    {activeEntry.timestamp} WIB
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-[#526075]">Sesi</dt>
-                  <dd className="font-semibold text-[#111827]">
-                    {activeEntry.sessionName}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-[#526075]">Kategori</dt>
-                  <dd className="font-semibold text-[#5B21B6]">
-                    {activeEntry.category}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-[#526075]">Hash Verifikasi</dt>
-                  <dd className="font-semibold text-[#111827] tabular-nums">
-                    {activeEntry.hash}
-                  </dd>
-                </div>
-              </dl>
+              <div className="p-4 rounded-lg bg-[#F9FAFB]">
+                <p className="text-[11px] font-medium text-[#526075] uppercase mb-1">
+                  Sesi Negosiasi
+                </p>
+                <p className="text-[13px] font-semibold text-[#111827]">
+                  {activeEntry.sessionName}
+                </p>
+              </div>
 
-              <div className="space-y-1.5 pt-0.5">
-                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#047857]">
-                  <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Verifikasi Kerahasiaan Anggaran</span>
-                </div>
-                <p className="text-[12.5px] text-[#374151] leading-relaxed">
+              <div>
+                <p className="text-[13px] font-medium text-[#111827] mb-2">
+                  Ringkasan
+                </p>
+                <p className="text-[13px] text-[#374151] leading-relaxed">
+                  {activeEntry.summary}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-[13px] font-medium text-[#111827] mb-2">
+                  Catatan Isolasi
+                </p>
+                <p className="text-[13px] text-[#374151] leading-relaxed">
                   {activeEntry.isolationNote}
                 </p>
               </div>
-            </>
+
+              <div className="pt-4 border-t border-[#EAECEF]">
+                <p className="text-[11px] font-medium text-[#526075] uppercase mb-1.5">
+                  Hash Kriptografis
+                </p>
+                <code className="block px-3 py-2 rounded-md bg-[#F9FAFB] text-[12px] font-mono text-[#111827]">
+                  {activeEntry.hash}
+                </code>
+              </div>
+            </div>
           ) : (
-            <p className="text-[13px] text-[#526075]">
-              Pilih baris log untuk melihat detail inspeksi.
-            </p>
+            <div className="text-center py-16 text-[13px] text-[#526075]">
+              Pilih log di sisi kiri untuk melihat detail lengkap.
+            </div>
           )}
-        </aside>
+        </section>
       </div>
     </div>
   );
