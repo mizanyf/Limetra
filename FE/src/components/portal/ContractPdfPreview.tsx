@@ -68,7 +68,10 @@ export function ContractPdfPreview({
   }
 
   async function handleCopyLink() {
-    const auditUrl = `${window.location.origin}/dashboard/campaigns/demo/contracts?code=${contract.contractCode}`;
+    // ponytail: use current path instead of hardcoded /demo
+    const currentPath = window.location.pathname;
+    const campaignId = currentPath.match(/\/campaigns\/([^\/]+)/)?.[1] || 'demo';
+    const auditUrl = `${window.location.origin}/dashboard/campaigns/${campaignId}/contracts?code=${contract.contractCode}`;
     try {
       await navigator.clipboard.writeText(auditUrl);
       setCopied(true);

@@ -1,39 +1,75 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { BRAND_CONTRACTS } from "@/lib/mock/brand.mock";
+import { useEffect, useState } from "react";
 import { formatIdr, type ContractStatus } from "@/lib/mock/types";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { ContractPdfPreview } from "@/components/portal/ContractPdfPreview";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
+import { API_BASE } from "@/lib/api";
 
 type ContractFilter = "ALL" | ContractStatus;
 
-export default function BrandContractsPage() {
-  const { searchQuery, sessions } = useBrandPortal();
-  const [filter, setFilter] = useState<ContractFilter>("ALL");
-  const [selectedId, setSelectedId] = useState<string>(BRAND_CONTRACTS[0].id);
+interface ContractDoc {
+  id: string;
+  contractCode: string;
+  sessionLabel: string;
+  creatorHandle: string;
+  status: ContractStatus;
+  finalFeeIdr: number;
+  deliverables: string;
+  usageRightsDays: number;
+  projectedCpeIdr: number;
+  tradeOffApplied: string;
+  auditCertificateStatus: "Terverifikasi" | "Menunggu Persetujuan" | "Terkunci";
+  fileName: string;
+  updatedAt: string;
+}
 
-  // Sinkronkan status kontrak dengan perubahan otorisasi HITL / Takeover di state sesi
-  const syncedContracts = useMemo(() => {
-    return BRAND_CONTRACTS.map((doc) => {
-      const liveSession = sessions.find((s) => s.sessionName === doc.sessionLabel);
-      if (!liveSession) return doc;
-      return {
-        ...doc,
-        status: liveSession.status,
-        auditCertificateStatus:
-          liveSession.status === "AGREED"
-            ? ("Terverifikasi" as const)
-            : liveSession.status === "PENDING_APPROVAL"
-              ? ("Menunggu Persetujuan" as const)
-              : ("Terkunci" as const),
-      };
-    });
-  }, [sessions]);
+export default function BrandContractsPage() {
+  const { searchQuery, campaignId } = useBrandPortal();
+  const [filter, setFilter] = useState<ContractFilter>("ALL");
+  const [contracts, setContracts] = useState<ContractDoc[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadContracts() {
+      try {
+        const res = await fetch(`${API_BASE}/api/campaigns/${encodeURIComponent(campaignId)}/contracts`, {
+          credentials: "include"
+        });
+        if (!res.ok) {
+          setLoading(false);
+          return;
+        }
+        const data = await res.json();
+        const mapped = data.contracts.map((c: any) => ({
+          id: c.negotiationId,
+          contractCode: `LMT-${c.negotiationId.slice(0, 8).toUpperCase()}`,
+          sessionLabel: `Sesi ${c.creatorHandle}`,
+          creatorHandle: c.creatorHandle,
+          status: "AGREED" as ContractStatus,
+          finalFeeIdr: c.agreedAmount,
+          deliverables: "1 Video TikTok + 3 Story IG",
+          usageRightsDays: 30,
+          projectedCpeIdr: 15000,
+          tradeOffApplied: c.tradeOffApplied || "Tidak ada",
+          auditCertificateStatus: "Terverifikasi" as const,
+          fileName: `contract-${c.negotiationId}.pdf`,
+          updatedAt: new Date(c.approvedAt).toLocaleDateString('id-ID'),
+        }));
+        setContracts(mapped);
+        if (mapped.length > 0) setSelectedId(mapped[0].id);
+        setLoading(false);
+      } catch {
+        setLoading(false);
+      }
+    }
+    loadContracts();
+  }, [campaignId]);
 
   const normalized = searchQuery.trim().toLowerCase();
-  const filtered = syncedContracts.filter((item) => {
+  const filtered = contracts.filter((item) => {
     if (filter !== "ALL" && item.status !== filter) return false;
     if (!normalized) return true;
     return (
@@ -43,8 +79,15 @@ export default function BrandContractsPage() {
     );
   });
 
-  const activeContract =
-    filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+  const activeContract = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="text-center py-12 text-slate-600">Memuat kontrak...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -69,8 +112,6 @@ export default function BrandContractsPage() {
               [
                 { id: "ALL", label: "Semua" },
                 { id: "AGREED", label: "Siap Unduh" },
-                { id: "PENDING_APPROVAL", label: "Menunggu Persetujuan" },
-                { id: "NEGOTIATING", label: "Terkunci" },
               ] as { id: ContractFilter; label: string }[]
             ).map((tab) => {
               const active = filter === tab.id;

@@ -462,17 +462,10 @@ export function WorkspaceShell({
               {helpDescription}
             </p>
             <div className="rounded-[10px] bg-[#F8FAFC] border border-[#EAECEF] p-3 text-[12px] text-[#4B5563] space-y-1">
-              <p className="font-semibold text-[#111827]">Navigasi Demo Cepat</p>
+              <p className="font-semibold text-[#111827]">Navigasi Cepat</p>
               <div className="flex flex-wrap gap-3 pt-1">
                 <Link
-                  href="/negotiate/demo"
-                  onClick={() => setHelpOpen(false)}
-                  className="text-[#6D28D9] font-medium hover:underline"
-                >
-                  Portal Kreator
-                </Link>
-                <Link
-                  href="/dashboard/campaigns/demo"
+                  href="/dashboard"
                   onClick={() => setHelpOpen(false)}
                   className="text-[#6D28D9] font-medium hover:underline"
                 >

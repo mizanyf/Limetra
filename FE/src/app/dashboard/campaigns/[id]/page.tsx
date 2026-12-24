@@ -84,7 +84,7 @@ export default function BrandCampaignOverviewPage() {
     setInviteOpen(true);
   }
 
-  function handleGenerateMagicLink(event: FormEvent<HTMLFormElement>) {
+  async function handleGenerateMagicLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleaned = inviteHandle.trim();
     if (!cleaned) {
@@ -93,7 +93,25 @@ export default function BrandCampaignOverviewPage() {
     }
     setInviteError("");
     setInviteCopied(false);
-    setGeneratedLink("/negotiate/demo");
+    
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns/${campaignId}/negotiations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ creatorHandle: cleaned }),
+        credentials: "include"
+      });
+      
+      if (!res.ok) {
+        setInviteError("Gagal membuat link negosiasi");
+        return;
+      }
+      
+      const data = await res.json();
+      setGeneratedLink(`/negotiate/${data.token}`);
+    } catch {
+      setInviteError("Koneksi gagal");
+    }
   }
 
   async function handleCopyMagicLink() {

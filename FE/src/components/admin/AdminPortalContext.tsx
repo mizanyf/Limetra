@@ -51,6 +51,24 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
         const data = await res.json();
         setGlobalKillSwitchOnState(Boolean(data.killSwitchEnabled));
         setApiSynced(true);
+
+        // Load Master KOL list
+        const kolRes = await apiFetch("/api/admin/kols");
+        if (!active || !kolRes.ok) return;
+        const kolData = await kolRes.json();
+        if (Array.isArray(kolData.kols)) {
+          setKolList(kolData.kols.map((k: any) => ({
+            id: k.id,
+            handle: k.handle,
+            niche: k.niche,
+            publicAvgEngagement: k.publicAvgEngagement,
+            referenceRateIdr: k.referenceRate,
+            maxLimitIdr: k.maxLimit,
+            calibrationStatus: "TERKALIBRASI" as const,
+            consistencyPct: 95,
+            lastCalibrationDate: new Date().toLocaleDateString('id-ID'),
+          })));
+        }
       } catch {
         // Keep local state if not logged in as admin
       }

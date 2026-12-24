@@ -67,7 +67,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 
     // Brand users must never be redirected into /admin
     if (safeNext && safeNext.startsWith('/dashboard')) return safeNext;
-    return '/dashboard/campaigns/demo';
+    return '/dashboard';
   };
 
   // Redirect already authenticated users away from /masuk & /daftar

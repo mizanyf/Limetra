@@ -192,6 +192,40 @@ export function BrandPortalProvider({
         if (typeof brain.autoEscalateAbovePercent === "number") {
           setEscalationThresholdPct(brain.autoEscalateAbovePercent);
         }
+        if (Array.isArray(brain.tradeOffRules)) {
+          setTradeOffRules(brain.tradeOffRules.map((r: any) => ({
+            id: r.id,
+            name: r.label,
+            weightLabel: r.label,
+            description: r.description || "",
+            enabled: r.enabled !== false,
+          })));
+        }
+
+        const hitlRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/hitl-queue`);
+        if (!active || !hitlRes.ok) return;
+        const hitlData = await hitlRes.json();
+        if (Array.isArray(hitlData.items)) {
+          setHitlQueue(hitlData.items.map((item: any, idx: number) => {
+            const fallback = BRAND_HITL_QUEUE[idx] || BRAND_HITL_QUEUE[0];
+            return {
+              id: item.negotiationId,
+              sessionName: `Sesi ${item.creatorHandle}`,
+              creatorHandle: item.creatorHandle,
+              status: item.status,
+              initialOfferIdr: item.creatorAskedAmount,
+              finalOfferIdr: item.proposedAmount,
+              projectedCpeIdr: item.estimatedCpe,
+              estimatedViews: fallback.estimatedViews,
+              engagementRate: fallback.engagementRate,
+              tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
+              preLlmClean: true,
+              ceilingSafe: item.withinBudgetFence,
+              cpeValid: item.withinBudgetFence,
+              recentExcerpts: fallback.recentExcerpts,
+            };
+          }));
+        }
       } catch {
         // Keep graceful local preview state if API unreachable
       }

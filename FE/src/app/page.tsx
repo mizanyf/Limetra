@@ -41,7 +41,7 @@ export default function LandingPage() {
         const data = await res.json();
         const role = data?.user?.role;
         setDashboardHref(
-          role === 'admin' ? '/admin' : '/dashboard/campaigns/demo'
+          role === 'admin' ? '/admin' : '/dashboard'
         );
       })
       .catch(() => {});
