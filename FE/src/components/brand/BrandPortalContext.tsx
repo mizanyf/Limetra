@@ -148,10 +148,8 @@ export function BrandPortalProvider({
         if (!active) return;
         
         if (!campRes.ok) {
-          // Campaign not found or access denied → redirect to dashboard
-          if (typeof window !== 'undefined') {
-            window.location.href = '/dashboard';
-          }
+          // Campaign not found → silent fail, let parent handle routing
+          console.warn(`Campaign ${campaignId} not found or access denied`);
           return;
         }
 

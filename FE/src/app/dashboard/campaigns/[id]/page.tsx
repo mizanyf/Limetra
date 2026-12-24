@@ -30,6 +30,30 @@ export default function BrandCampaignOverviewPage() {
     takeoverSessionById,
   } = useBrandPortal();
 
+  const [validating, setValidating] = useState(true);
+  const [campaignValid, setCampaignValid] = useState(false);
+
+  // Validate campaign exists
+  useEffect(() => {
+    async function validateCampaign() {
+      try {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns/${encodeURIComponent(campaignId)}`, {
+          credentials: "include"
+        });
+        if (res.ok) {
+          setCampaignValid(true);
+        } else {
+          window.location.replace('/dashboard');
+        }
+      } catch {
+        window.location.replace('/dashboard');
+      } finally {
+        setValidating(false);
+      }
+    }
+    validateCampaign();
+  }, [campaignId]);
+
   const [period, setPeriod] = useState("30 Hari Terakhir");
 
   // Modal Buat Magic Link Kreator
@@ -130,6 +154,18 @@ export default function BrandCampaignOverviewPage() {
     if (!takeoverTarget) return;
     takeoverSessionById(takeoverTarget.id);
     setTakeoverTarget(null);
+  }
+
+  if (validating) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <p className="text-slate-600">Memvalidasi kampanye...</p>
+      </div>
+    );
+  }
+
+  if (!campaignValid) {
+    return null; // Will redirect
   }
 
   return (
