@@ -142,9 +142,13 @@ export function WorkspaceShell({
                   className="h-7 w-auto object-contain shrink-0"
                 />
               ) : (
-                <img
+                <Image
                   src="/LogoLimetra.png"
                   alt="Limetra"
+                  width={180}
+                  height={64}
+                  unoptimized
+                  priority
                   className="h-[64px] w-auto max-w-none shrink-0 object-contain"
                 />
               )}
