@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { Request, Response, Router } from "express";
 import { z } from "zod";
+import rateLimit from "express-rate-limit";
 import { composeNegotiationReply } from "../agents/negotiator";
 import { pool } from "../config/db";
 import {
@@ -14,6 +15,16 @@ import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
 import { makeId } from "../utils/id";
 
 const router = Router();
+
+const counterRateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  message: {
+    error: "Terlalu banyak penawaran negosiasi. Coba lagi dalam 10 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const counterSchema = z.object({
   askedAmount: z.number().positive("Nominal penawaran harus lebih dari 0."),
@@ -186,7 +197,10 @@ router.post("/:token/start", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/:token/counter", async (req: Request, res: Response) => {
+router.post(
+  "/:token/counter",
+  counterRateLimiter,
+  async (req: Request, res: Response) => {
   const token = String(req.params.token);
   const parsed = counterSchema.safeParse(req.body);
   if (!parsed.success) {

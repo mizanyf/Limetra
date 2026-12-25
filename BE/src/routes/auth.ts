@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import rateLimit from "express-rate-limit";
 import { pool } from "../config/db";
 import {
   COOKIE_NAME,
@@ -12,6 +13,24 @@ import {
 } from "../middleware/auth";
 
 const router = Router();
+
+const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: "Terlalu banyak percobaan login. Coba lagi dalam 15 menit." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const forgotPasswordRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: {
+    error: "Terlalu banyak permintaan reset kata sandi. Coba lagi dalam 15 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 interface UserRow {
   id: number;
@@ -109,7 +128,7 @@ router.post("/register", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/login", async (req: Request, res: Response) => {
+router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -181,7 +200,13 @@ router.get("/me", async (req: Request, res: Response) => {
 });
 
 router.post("/logout", (_req: Request, res: Response) => {
-  res.clearCookie(COOKIE_NAME, { path: "/" });
+  const isProd = process.env.NODE_ENV === "production";
+  res.clearCookie(COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: isProd ? "none" : "lax",
+    secure: isProd,
+    path: "/",
+  });
   res.status(200).json({ status: "ok" });
 });
 
@@ -236,7 +261,10 @@ async function sendResetEmailViaResend(to: string, code: string): Promise<boolea
   }
 }
 
-router.post("/forgot-password", async (req: Request, res: Response) => {
+router.post(
+  "/forgot-password",
+  forgotPasswordRateLimiter,
+  async (req: Request, res: Response) => {
   const parsed = forgotPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Email tidak valid." });

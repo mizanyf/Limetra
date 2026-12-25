@@ -14,10 +14,16 @@ dotenv.config();
 
 const app = express();
 const port = Number(process.env.PORT) || 4000;
-const frontendOrigins = (process.env.FRONTEND_URL || "http://localhost:3000")
+const frontendOrigins = (process.env.FRONTEND_URL || "")
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
+
+if (process.env.NODE_ENV === "production" && frontendOrigins.length === 0) {
+  throw new Error(
+    "FRONTEND_URL harus diisi pada BE/.env saat NODE_ENV=production (hindari fallback localhost)."
+  );
+}
 
 app.use(
   cors({
