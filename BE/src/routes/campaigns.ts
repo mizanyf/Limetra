@@ -1,16 +1,15 @@
 import crypto from "crypto";
+import type { PoolClient } from "pg";
 import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { formatIdr } from "../guardrails/engine";
+import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
+import { makeId } from "../utils/id";
 
 const router = Router();
 router.use(requireAuth, requireRole("brand"));
-
-function makeId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
-}
 
 function serializeCampaign(row: Record<string, unknown>) {
   return {
@@ -282,17 +281,31 @@ router.patch("/:id", async (req: AuthenticatedRequest, res: Response) => {
 });
 
 router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
+  let client: PoolClient | undefined;
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
-    if (!check.row) {
-      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const checkResult = await client.query(
+      "SELECT * FROM campaigns WHERE id = $1",
+      [String(req.params.id)]
+    );
+    const checkRow = checkResult.rows[0];
+    if (!checkRow) {
+      await client.query("ROLLBACK");
+      res.status(404).json({ error: "Kampanye tidak ditemukan." });
+      return;
+    }
+    if (Number(checkRow.user_id) !== req.user!.id) {
+      await client.query("ROLLBACK");
+      res.status(403).json({ error: "Akses ke kampanye ini ditolak." });
       return;
     }
 
-    const campaignId = check.row.id;
+    const campaignId = checkRow.id;
 
     // Get all negotiation IDs for this campaign to cascade delete related data
-    const negResult = await pool.query(
+    const negResult = await client.query(
       "SELECT id FROM negotiations WHERE campaign_id = $1",
       [campaignId]
     );
@@ -300,38 +313,42 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
 
     // Delete in order: messages -> audit logs -> negotiations -> campaign
     if (negotiationIds.length > 0) {
-      await pool.query(
+      await client.query(
         "DELETE FROM negotiation_messages WHERE negotiation_id = ANY($1::text[])",
         [negotiationIds]
       );
-      
-      await pool.query(
+
+      await client.query(
         "DELETE FROM audit_logs WHERE negotiation_id = ANY($1::text[])",
         [negotiationIds]
       );
-      
-      await pool.query(
+
+      await client.query(
         "DELETE FROM negotiations WHERE campaign_id = $1",
         [campaignId]
       );
     }
 
     // Delete campaign-level audit logs
-    await pool.query(
+    await client.query(
       "DELETE FROM audit_logs WHERE campaign_id = $1 AND negotiation_id IS NULL",
       [campaignId]
     );
 
     // Finally, delete the campaign itself
-    await pool.query(
+    await client.query(
       "DELETE FROM campaigns WHERE id = $1",
       [campaignId]
     );
 
+    await client.query("COMMIT");
     res.status(200).json({ success: true, message: "Kampanye berhasil dihapus." });
   } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
     console.error("DELETE /api/campaigns/:id error:", err);
     res.status(500).json({ error: "Gagal menghapus kampanye." });
+  } finally {
+    client?.release();
   }
 });
 
@@ -343,6 +360,11 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
   }
 
   try {
+    if (await isKillSwitchEnabled()) {
+      res.status(503).json({ error: KILL_SWITCH_ERROR });
+      return;
+    }
+
     const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });

@@ -1,7 +1,7 @@
-import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { Request, Response, Router } from "express";
 import { z } from "zod";
+import { composeNegotiationReply } from "../agents/negotiator";
 import { pool } from "../config/db";
 import {
   buildContractPdfBuffer,
@@ -10,17 +10,10 @@ import {
   formatIdr,
   TradeOffRule,
 } from "../guardrails/engine";
+import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
+import { makeId } from "../utils/id";
 
 const router = Router();
-
-function makeId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
-}
-
-async function isKillSwitchEnabled(): Promise<boolean> {
-  const res = await pool.query("SELECT kill_switch_enabled FROM system_settings WHERE id = 1");
-  return Boolean(res.rows[0]?.kill_switch_enabled);
-}
 
 const counterSchema = z.object({
   askedAmount: z.number().positive("Nominal penawaran harus lebih dari 0."),
@@ -121,6 +114,11 @@ router.post("/:token/start", async (req: Request, res: Response) => {
   const token = String(req.params.token);
   let client: PoolClient | undefined;
   try {
+    if (await isKillSwitchEnabled()) {
+      res.status(503).json({ error: KILL_SWITCH_ERROR });
+      return;
+    }
+
     client = await pool.connect();
     await client.query("BEGIN");
 
@@ -200,7 +198,7 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
 
   if (await isKillSwitchEnabled()) {
     res.status(423).json({
-      error: "Sistem negosiasi AI sedang dijeda oleh administrator (Kill-Switch aktif).",
+      error: KILL_SWITCH_ERROR,
     });
     return;
   }
@@ -213,8 +211,9 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
     const result = await client.query(
       `SELECT
          n.id, n.campaign_id, n.creator_handle, n.status,
-         n.public_avg_engagement, n.rounds_used,
+         n.public_avg_engagement, n.rounds_used, n.brief,
          c.secret_ceiling, c.target_cpe, c.max_rounds,
+         c.title AS campaign_title, c.deliverables,
          c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
@@ -297,6 +296,20 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
       maxRounds: Number(row.max_rounds),
     });
 
+    // Guardrail menentukan status & nominal; Gemini hanya memparafrase balasan
+    // dari data aman (tanpa secretCeiling / pesan mentah kreator).
+    const reply = await composeNegotiationReply({
+      nextStatus: evaluation.nextStatus,
+      askedAmount,
+      offerAmount: evaluation.offerAmount,
+      secretCeiling: Number(row.secret_ceiling),
+      suggestedTradeOff: evaluation.suggestedTradeOff,
+      deterministicReply: evaluation.replyBody,
+      campaignTitle: row.campaign_title,
+      deliverables: row.deliverables,
+      brief: row.brief,
+    });
+
     const creatorMsgId = makeId("msg");
     const aiMsgId = makeId("msg");
 
@@ -309,7 +322,7 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
        VALUES ($1, $2, 'ai', $3, $4)
        RETURNING id, sender, body, created_at`,
-      [aiMsgId, row.id, evaluation.replyBody, evaluation.offerAmount]
+      [aiMsgId, row.id, reply.body, evaluation.offerAmount]
     );
     const updated = await client.query(
       `UPDATE negotiations
@@ -345,7 +358,11 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
         row.id,
         row.creator_handle,
         `STATUS_${evaluation.nextStatus}`,
-        `Tawaran kreator ${formatIdr(askedAmount)} dievaluasi deterministik -> usulan ${formatIdr(evaluation.offerAmount)}.`,
+        `Tawaran kreator ${formatIdr(askedAmount)} dievaluasi deterministik -> usulan ${formatIdr(evaluation.offerAmount)} (balasan: ${
+          reply.engine === "gemini" && reply.model
+            ? `Gemini ${reply.model}`
+            : "template deterministik"
+        }).`,
       ]
     );
 
@@ -386,6 +403,11 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
 
   let client: PoolClient | undefined;
   try {
+    if (await isKillSwitchEnabled()) {
+      res.status(503).json({ error: KILL_SWITCH_ERROR });
+      return;
+    }
+
     client = await pool.connect();
     await client.query("BEGIN");
 

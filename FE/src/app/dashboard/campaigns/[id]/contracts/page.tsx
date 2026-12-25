@@ -10,7 +10,8 @@ import {
 import { StatusPill } from "@/components/portal/StatusPill";
 import { ContractPdfPreview } from "@/components/portal/ContractPdfPreview";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { formatApprovedAt } from "@/lib/format";
 
 type ContractFilter = "ALL" | ContractStatus;
 
@@ -30,16 +31,6 @@ interface CampaignDetailResponse {
     deliverables?: unknown;
     usageRightsDays?: number;
   };
-}
-
-function formatApprovedAt(value?: string | null): string | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return undefined;
-  return date.toLocaleString("id-ID", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 export default function BrandContractsPage() {
@@ -73,8 +64,7 @@ export default function BrandContractsPage() {
         if (signal.aborted) return;
 
         if (campaignRes.status === 401 || contractsRes.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 

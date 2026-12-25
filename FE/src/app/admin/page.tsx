@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import {
@@ -13,6 +13,7 @@ import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { AdminLatencyChart } from "@/components/admin/AdminLatencyChart";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 export default function AdminAiOpsPage() {
   const { searchQuery, setSearchQuery } = useAdminPortal();
@@ -20,15 +21,7 @@ export default function AdminAiOpsPage() {
   const [inspectedRow, setInspectedRow] =
     useState<AdminRuntimeActivity | null>(null);
 
-  useEffect(() => {
-    function onEsc(event: KeyboardEvent) {
-      if (event.key === "Escape" && inspectedRow) {
-        setInspectedRow(null);
-      }
-    }
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [inspectedRow]);
+  useEscapeKey(Boolean(inspectedRow), () => setInspectedRow(null));
 
   const normalized = searchQuery.trim().toLowerCase();
   const filteredActivities = ADMIN_RUNTIME_ACTIVITIES.filter((row) => {

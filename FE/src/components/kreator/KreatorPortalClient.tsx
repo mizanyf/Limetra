@@ -17,7 +17,9 @@ import {
   X,
 } from "lucide-react";
 import { API_BASE, apiFetch } from "@/lib/api";
+import { formatWibTime, getCurrentWibTime } from "@/lib/format";
 import { formatIdr, formatNumberId, type ContractStatus } from "@/lib/mock/types";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 interface KreatorPortalClientProps {
   token: string;
@@ -59,13 +61,6 @@ const STATUS_NOTICE_ON_DARK: Partial<Record<ContractStatus, string>> = {
 
 function normalizeSender(sender: string): "ai" | "kreator" {
   return sender === "creator" || sender === "kreator" ? "kreator" : "ai";
-}
-
-function getCurrentWibTime(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm} WIB`;
 }
 
 function KreatorBrandHeader() {
@@ -139,7 +134,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
         setMessages(data.messages.map((m: any) => ({
           id: m.id,
           sender: normalizeSender(m.sender),
-          timestamp: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+          timestamp: formatWibTime(m.createdAt),
           text: m.body
         })));
         setTradeOffs((data.tradeOffOptions || []).map((opt: any) => ({
@@ -174,20 +169,15 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
     });
   }, [messages, isReplying]);
 
-  useEffect(() => {
-    function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      if (helpOpen) {
-        setHelpOpen(false);
-        helpTriggerRef.current?.focus();
-      } else if (mobileDealOpen) {
-        setMobileDealOpen(false);
-        mobileDrawerTriggerRef.current?.focus();
-      }
+  useEscapeKey(helpOpen || mobileDealOpen, () => {
+    if (helpOpen) {
+      setHelpOpen(false);
+      helpTriggerRef.current?.focus();
+    } else if (mobileDealOpen) {
+      setMobileDealOpen(false);
+      mobileDrawerTriggerRef.current?.focus();
     }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [helpOpen, mobileDealOpen]);
+  });
 
   async function startNegotiation() {
     if (status !== "INVITED" || isStarting) return;
@@ -258,7 +248,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
       setMessages((prev) => [...prev, {
         id: reply.id,
         sender: "ai",
-        timestamp: new Date(reply.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+        timestamp: formatWibTime(reply.createdAt),
         text: reply.body,
       }]);
 

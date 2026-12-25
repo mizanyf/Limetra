@@ -1,6 +1,6 @@
 import type { GuardrailBadgeStatus } from "./types";
 
-export interface AdminKpiItem {
+interface AdminKpiItem {
   id: string;
   label: string;
   value: string;
@@ -8,13 +8,13 @@ export interface AdminKpiItem {
   tone: "violet" | "amber" | "emerald" | "slate" | "rose";
 }
 
-export interface AdminLatencyPoint {
+interface AdminLatencyPoint {
   time: string;
   latencyMs: number;
   thresholdMs: number;
 }
 
-export interface AdminDecisionDistribution {
+interface AdminDecisionDistribution {
   id: string;
   label: string;
   percentage: number;
@@ -40,7 +40,7 @@ export interface AdminCampaignKillSwitch {
   statusNote: string;
 }
 
-export interface AdminKillSwitchHistory {
+interface AdminKillSwitchHistory {
   id: string;
   date: string;
   actor: string;
@@ -48,20 +48,6 @@ export interface AdminKillSwitchHistory {
   duration: string;
   reason: string;
   status: "PULIH";
-}
-
-export interface AdminGlobalAuditEntry {
-  id: string;
-  time: string;
-  fullTimestamp: string;
-  campaign: string;
-  session: string;
-  category: "PRE_LLM_BLOCK" | "CPE_CHECK" | "HITL_APPROVE" | "KILL_SWITCH" | "HITL_QUEUE";
-  summary: string;
-  status: GuardrailBadgeStatus;
-  decisionLabel: string;
-  hash: string;
-  isolationMessage: string;
 }
 
 export interface AdminMasterKolItem {
@@ -248,107 +234,6 @@ export const ADMIN_KILLSWITCH_HISTORY: AdminKillSwitchHistory[] = [
     duration: "9 menit",
     reason: "Kalibrasi CPE",
     status: "PULIH",
-  },
-];
-
-export const ADMIN_GLOBAL_AUDIT_LOGS: AdminGlobalAuditEntry[] = [
-  {
-    id: "EVT-GLB-1284",
-    time: "14:22:08",
-    fullTimestamp: "23 Des 2026, 14:22:08 WIB",
-    campaign: "Campaign Aktif 01",
-    session: "@kreator / Sesi 01",
-    category: "PRE_LLM_BLOCK",
-    summary: "Blokir instruksi pancing plafon internal",
-    status: "DIBLOKIR",
-    decisionLabel: "DIBLOKIR PRE-LLM",
-    hash: "sha256: 9f4c...e21a",
-    isolationMessage:
-      "Plafon rahasia terisolasi penuh di luar LLM. Pesan manipulatif dihentikan sebelum mencapai lapisan model bahasa.",
-  },
-  {
-    id: "EVT-GLB-1283",
-    time: "14:19:42",
-    fullTimestamp: "23 Des 2026, 14:19:42 WIB",
-    campaign: "Campaign Aktif 02",
-    session: "@kreator / Sesi 02",
-    category: "CPE_CHECK",
-    summary: "Rp 1.950.000 = Rp 494 / eng. lolos batas",
-    status: "LOLOS",
-    decisionLabel: "LOLOS CEK CPE",
-    hash: "sha256: 5c2a...88d1",
-    isolationMessage:
-      "Kalkulasi CPE dieksekusi oleh mesin matematis deterministik dengan batas target Rp 500 / eng.",
-  },
-  {
-    id: "EVT-GLB-1282",
-    time: "14:15:11",
-    fullTimestamp: "23 Des 2026, 14:15:11 WIB",
-    campaign: "Campaign Aktif 01",
-    session: "@kreator / Sesi 03",
-    category: "HITL_APPROVE",
-    summary: "Otorisasi manual Brand ke AGREED + PDF",
-    status: "AGREED",
-    decisionLabel: "DISAHKAN HITL",
-    hash: "sha256: 8c2f...b14e",
-    isolationMessage:
-      "Transisi final ke AGREED tercatat atas otorisasi manual Brand Manager beserta sertifikat audit.",
-  },
-  {
-    id: "EVT-GLB-1281",
-    time: "14:08:55",
-    fullTimestamp: "23 Des 2026, 14:08:55 WIB",
-    campaign: "Campaign Aktif 04",
-    session: "Global Ops",
-    category: "KILL_SWITCH",
-    summary: "Jeda granular Campaign Aktif 04 oleh Super Admin",
-    status: "DIJEDA",
-    decisionLabel: "JEDA GRANULAR",
-    hash: "sha256: 3a9d...c04f",
-    isolationMessage:
-      "Seluruh sesi NEGOTIATING pada Campaign Aktif 04 dipindahkan ke mode aman sementara.",
-  },
-  {
-    id: "EVT-GLB-1280",
-    time: "13:57:19",
-    fullTimestamp: "23 Des 2026, 13:57:19 WIB",
-    campaign: "Campaign Aktif 03",
-    session: "@kreator / Sesi 04",
-    category: "CPE_CHECK",
-    summary: "Tarif Rp 590 / eng. melewati ambang batas",
-    status: "ESCALATED",
-    decisionLabel: "ESKALASI OTOMATIS",
-    hash: "sha256: 6c1e...44b0",
-    isolationMessage:
-      "Mesin deterministik menghentikan negosiasi otomatis dan meneruskan brief ke Campaign Manager.",
-  },
-  {
-    id: "EVT-GLB-1279",
-    time: "13:44:02",
-    fullTimestamp: "23 Des 2026, 13:44:02 WIB",
-    campaign: "Campaign Aktif 05",
-    session: "@kreator / Sesi 05",
-    category: "HITL_QUEUE",
-    summary: "Trade-Off Hak Guna 60 Hari valid, antre HITL",
-    status: "VALID",
-    decisionLabel: "ANTRE HITL",
-    hash: "sha256: 2e7b...90a1",
-    isolationMessage:
-      "Kompensasi non-tunai lolos validasi kebijakan tanpa mengubah anggaran tunai.",
-  },
-  {
-    id: "EVT-GLB-1278",
-    time: "13:21:30",
-    fullTimestamp: "23 Des 2026, 13:21:30 WIB",
-    campaign: "Campaign Aktif 01",
-    session: "@kreator / Sesi 06",
-    category: "CPE_CHECK",
-    summary: "Kalibrasi awal Rp 1.850.000 = Rp 468 / eng.",
-    status: "LOLOS",
-    decisionLabel: "LOLOS CEK CPE",
-    hash: "sha256: 1d4a...73c8",
-    isolationMessage:
-      "Penawaran awal dihitung dari metrik publik terkalibrasi tanpa mengekspos plafon rahasia.",
   },
 ];
 

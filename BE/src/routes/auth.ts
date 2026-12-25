@@ -4,15 +4,14 @@ import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { pool } from "../config/db";
+import {
+  COOKIE_NAME,
+  extractToken,
+  getJwtSecret,
+  type AuthTokenPayload,
+} from "../middleware/auth";
 
 const router = Router();
-const COOKIE_NAME = "limetra_token";
-
-interface AuthTokenPayload {
-  sub: number;
-  email: string;
-  role: string;
-}
 
 interface UserRow {
   id: number;
@@ -24,14 +23,6 @@ interface UserRow {
   created_at: Date;
 }
 
-function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error("JWT_SECRET is not configured in BE/.env");
-  }
-  return secret;
-}
-
 function serializeUser(row: Omit<UserRow, "password_hash">) {
   return {
     id: row.id,
@@ -41,23 +32,6 @@ function serializeUser(row: Omit<UserRow, "password_hash">) {
     role: row.role,
     createdAt: row.created_at,
   };
-}
-
-function parseCookieHeader(header: string | undefined, name: string): string | null {
-  if (!header) return null;
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
-  }
-  return null;
-}
-
-function extractToken(req: Request): string | null {
-  const auth = req.headers.authorization;
-  if (auth?.startsWith("Bearer ")) {
-    return auth.slice(7).trim();
-  }
-  return parseCookieHeader(req.headers.cookie, COOKIE_NAME);
 }
 
 function setAuthCookie(res: Response, token: string, remember: boolean) {

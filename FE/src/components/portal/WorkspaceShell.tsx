@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 import {
   Bell,
   HelpCircle,
@@ -81,21 +82,15 @@ export function WorkspaceShell({
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMobileOpen(false);
-        setHelpOpen(false);
-        setNotifOpen(false);
-        if (!loggingOut) {
-          setLogoutOpen(false);
-          setLogoutError("");
-        }
-      }
+  useEscapeKey(mobileOpen || helpOpen || notifOpen || logoutOpen, () => {
+    setMobileOpen(false);
+    setHelpOpen(false);
+    setNotifOpen(false);
+    if (!loggingOut) {
+      setLogoutOpen(false);
+      setLogoutError("");
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loggingOut]);
+  });
 
   async function handleConfirmLogout() {
     if (loggingOut) return;
@@ -118,9 +113,8 @@ export function WorkspaceShell({
     } finally {
       setLoggingOut(false);
     }
-    clearStoredToken();
     setLogoutOpen(false);
-    router.push("/masuk");
+    handleUnauthorized(router);
   }
 
   function isActiveItem(item: SidebarNavItem) {

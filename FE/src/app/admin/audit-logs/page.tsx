@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Download, ShieldCheck } from "lucide-react";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { formatDateTimeId } from "@/lib/format";
 import {
   AUDIT_LOG_TYPES,
   getAuditTypeLabel,
@@ -47,8 +48,7 @@ export default function AdminAuditLogsPage() {
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
@@ -69,7 +69,7 @@ export default function AdminAuditLogsPage() {
         const mapped: AdminGlobalAuditEntry[] = Array.isArray(data.logs)
           ? data.logs.map((log: any) => ({
               id: String(log.id ?? ""),
-              timestamp: new Date(log.createdAt).toLocaleString("id-ID"),
+              timestamp: formatDateTimeId(log.createdAt),
               campaign: log.campaignId || "N/A",
               session: log.creatorHandle || "System",
               category: String(log.type ?? ""),

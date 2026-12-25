@@ -15,6 +15,14 @@ export function clearStoredToken(): void {
   sessionStorage.removeItem("limetra_token");
 }
 
+export function handleUnauthorized(
+  router: { replace: (href: string) => void },
+  redirectTo = "/masuk"
+): void {
+  clearStoredToken();
+  router.replace(redirectTo);
+}
+
 export async function apiFetch(
   path: string,
   init: RequestInit = {}

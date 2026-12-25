@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { formatDateTimeId } from "@/lib/format";
 import {
   AUDIT_LOG_TYPES,
   getAuditTypeLabel,
@@ -47,8 +48,7 @@ export default function BrandAuditPage() {
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
@@ -69,7 +69,7 @@ export default function BrandAuditPage() {
         const mapped: BrandAuditEntry[] = Array.isArray(data.logs)
           ? data.logs.map((log: any) => ({
               id: String(log.id ?? ""),
-              timestamp: new Date(log.createdAt).toLocaleString("id-ID"),
+              timestamp: formatDateTimeId(log.createdAt),
               sessionName: log.creatorHandle || "System",
               category: String(log.type ?? ""),
               summary: log.detail || log.actionTaken || "",

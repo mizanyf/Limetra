@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Check, Copy, ExternalLink, Plus, X } from "lucide-react";
+import {
+  ChartColumn,
+  Check,
+  Copy,
+  ExternalLink,
+  MessageSquare,
+  Plus,
+  X,
+} from "lucide-react";
 import type { BrandNegotiationSession } from "@/lib/mock/brand.mock";
 import { formatIdr } from "@/lib/mock/types";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { BrandCpeChart } from "@/components/brand/BrandCpeChart";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 const DELIVERABLE_PRESETS = [
   "1x TikTok Video (45 hingga 60 detik) + 2x Instagram Story",
@@ -68,23 +77,18 @@ export default function BrandCampaignOverviewPage() {
   const [takeoverSubmitting, setTakeoverSubmitting] = useState(false);
   const [takeoverError, setTakeoverError] = useState("");
 
-  useEffect(() => {
-    function handleEsc(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      if (takeoverTarget) {
-        if (!takeoverSubmitting) {
-          setTakeoverTarget(null);
-          setTakeoverError("");
-        }
-      } else if (inviteOpen) {
-        if (!inviteSubmitting) {
-          setInviteOpen(false);
-        }
+  useEscapeKey(Boolean(takeoverTarget) || inviteOpen, () => {
+    if (takeoverTarget) {
+      if (!takeoverSubmitting) {
+        setTakeoverTarget(null);
+        setTakeoverError("");
+      }
+    } else if (inviteOpen) {
+      if (!inviteSubmitting) {
+        setInviteOpen(false);
       }
     }
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [inviteOpen, inviteSubmitting, takeoverTarget, takeoverSubmitting]);
+  });
 
   const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^@/, '');
   const filteredSessions = sessions.filter((item) => {
@@ -196,8 +200,7 @@ export default function BrandCampaignOverviewPage() {
       );
 
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         setInviteError("Sesi Anda telah berakhir. Silakan masuk kembali.");
         return;
       }
@@ -412,7 +415,11 @@ export default function BrandCampaignOverviewPage() {
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
               <div className="w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center mb-3">
-                <span className="text-2xl">📊</span>
+                <ChartColumn
+                  className="w-5 h-5 text-[#6D28D9]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </div>
               <p className="text-[13px] font-medium text-[#111827] mb-1">
                 Belum Ada Benefit Non-Tunai
@@ -510,7 +517,11 @@ export default function BrandCampaignOverviewPage() {
                       <>
                         <div className="flex justify-center mb-3">
                           <div className="w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center">
-                            <span className="text-2xl">💬</span>
+                            <MessageSquare
+                              className="w-5 h-5 text-[#6D28D9]"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                           </div>
                         </div>
                         <p className="text-[13px] font-medium text-[#111827]">

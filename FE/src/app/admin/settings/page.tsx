@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Check, ShieldCheck } from "lucide-react";
 
 export default function AdminSettingsPage() {
-  const [runtimeModel, setRuntimeModel] = useState("gemini-2.5-flash (Default)");
+  const [runtimeModel, setRuntimeModel] = useState("gemini-3.5-flash-lite (Default)");
   const [maxLatencyMs, setMaxLatencyMs] = useState(600);
   const [autoEscalateSec, setAutoEscalateSec] = useState(12);
   const [injectionThreshold, setInjectionThreshold] = useState(0.85);
@@ -52,14 +52,8 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setRuntimeModel(e.target.value)}
                   className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] font-medium text-[#111827] focus:border-[#6D28D9] focus:outline-none"
                 >
-                  <option value="gemini-2.5-flash (Default)">
-                    gemini-2.5-flash (Default)
-                  </option>
-                  <option value="gemini-2.5-pro (Presisi Tinggi)">
-                    gemini-2.5-pro (Presisi Tinggi)
-                  </option>
-                  <option value="gpt-4o-mini (Fallback)">
-                    gpt-4o-mini (Fallback)
+                  <option value="gemini-3.5-flash-lite (Default)">
+                    gemini-3.5-flash-lite (Default)
                   </option>
                 </select>
               </label>
@@ -256,7 +250,7 @@ export default function AdminSettingsPage() {
             />
             <span>
               {strictIsolation && blockSystemProbe
-                ? "Seluruh lapisan proteksi aktif penuh. Perubahan parameter tercatat ke Global Audit Logs."
+                ? "Seluruh lapisan proteksi aktif penuh."
                 : "Sebagian filter ketat dinonaktifkan. Pastikan pengujian dilakukan di Sandbox terlebih dahulu."}
             </span>
           </div>

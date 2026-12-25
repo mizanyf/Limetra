@@ -4,9 +4,11 @@ import { useState } from "react";
 import { CheckCircle2, Lock, ShieldCheck, UserCheck } from "lucide-react";
 import { formatIdr, formatNumberId } from "@/lib/mock/types";
 import { StatusPill } from "@/components/portal/StatusPill";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 type QueueFilter = "PENDING_APPROVAL" | "ESCALATED" | "AGREED";
+type QueueAction = "approve" | "revision" | "takeover";
 
 export default function BrandHitlQueuePage() {
   const {
@@ -20,9 +22,8 @@ export default function BrandHitlQueuePage() {
   const [filter, setFilter] = useState<QueueFilter>("PENDING_APPROVAL");
   const [selectedId, setSelectedId] = useState<string>(hitlQueue[0]?.id ?? "");
   const [actionError, setActionError] = useState<string>("");
-  const [pendingAction, setPendingAction] = useState<
-    "approve" | "revision" | "takeover" | null
-  >(null);
+  const [pendingAction, setPendingAction] = useState<QueueAction | null>(null);
+  const [confirmAction, setConfirmAction] = useState<QueueAction | null>(null);
 
   const counts = {
     PENDING_APPROVAL: hitlQueue.filter((i) => i.status === "PENDING_APPROVAL")
@@ -46,21 +47,72 @@ export default function BrandHitlQueuePage() {
     filteredItems[0] ??
     null;
 
-  async function runAction(
-    action: "approve" | "revision" | "takeover",
-    handler: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
-  ) {
+  const actionHandlers: Record<
+    QueueAction,
+    (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
+  > = {
+    approve: approveHitlDeal,
+    revision: requestHitlRevision,
+    takeover: takeoverHitlSession,
+  };
+
+  function openConfirmAction(action: QueueAction) {
     if (!activeItem || activeItem.status !== "PENDING_APPROVAL" || pendingAction) {
       return;
     }
     setActionError("");
+    setConfirmAction(action);
+  }
+
+  function closeConfirmAction() {
+    if (pendingAction) return;
+    setConfirmAction(null);
+    setActionError("");
+  }
+
+  async function handleConfirmAction() {
+    if (!activeItem || !confirmAction || pendingAction) {
+      return;
+    }
+    const action = confirmAction;
+    setActionError("");
     setPendingAction(action);
-    const result = await handler(activeItem.id);
+    const result = await actionHandlers[action](activeItem.id);
     setPendingAction(null);
     if (!result.ok) {
       setActionError(result.error);
+      return;
     }
+    setConfirmAction(null);
   }
+
+  const selectedConfirm =
+    confirmAction && activeItem
+      ? {
+          title:
+            confirmAction === "approve"
+              ? "Setujui Deal & Terbitkan Kontrak?"
+              : confirmAction === "revision"
+                ? "Minta Revisi Penawaran?"
+                : "Ambil Alih Chat?",
+          description:
+            confirmAction === "approve"
+              ? `Anda akan menyetujui kesepakatan dengan ${activeItem.sessionName} pada nilai ${formatIdr(activeItem.finalOfferIdr)} dan menerbitkan kontrak PDF final. Status negosiasi akan berubah menjadi AGREED.`
+              : confirmAction === "revision"
+                ? `Negosiasi dengan ${activeItem.sessionName} akan dikembalikan ke status NEGOTIATING agar penawaran dapat dinegosiasikan ulang.`
+                : `Balasan otomatis AI akan dijeda dan Anda akan mengambil kendali manual atas percakapan dengan ${activeItem.sessionName}.`,
+          confirmLabel:
+            confirmAction === "approve"
+              ? "Ya, Setujui & Terbitkan"
+              : confirmAction === "revision"
+                ? "Ya, Minta Revisi"
+                : "Ya, Ambil Alih",
+          tone:
+            confirmAction === "approve"
+              ? ("primary" as const)
+              : ("warning" as const),
+        }
+      : null;
 
   return (
     <div className="space-y-6">
@@ -292,30 +344,17 @@ export default function BrandHitlQueuePage() {
                 </div>
               </div>
 
-              {actionError ? (
-                <p
-                  role="alert"
-                  className="rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12.5px] text-[#BE123C]"
-                >
-                  {actionError}
-                </p>
-              ) : null}
-
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
                   disabled={
                     activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
                   }
-                  onClick={() =>
-                    runAction("takeover", takeoverHitlSession)
-                  }
+                  onClick={() => openConfirmAction("takeover")}
                   className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                 >
                   <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>
-                    {pendingAction === "takeover" ? "Mengambil Alih..." : "Ambil Alih Chat"}
-                  </span>
+                  <span>Ambil Alih Chat</span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -324,30 +363,24 @@ export default function BrandHitlQueuePage() {
                     disabled={
                       activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
                     }
-                    onClick={() =>
-                      runAction("revision", requestHitlRevision)
-                    }
+                    onClick={() => openConfirmAction("revision")}
                     className="min-h-[40px] rounded-[10px] border border-[#CBD5E1] bg-white px-4 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                   >
-                    {pendingAction === "revision" ? "Memproses..." : "Minta Revisi"}
+                    Minta Revisi
                   </button>
                   <button
                     type="button"
                     disabled={
                       activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
                     }
-                    onClick={() =>
-                      runAction("approve", approveHitlDeal)
-                    }
+                    onClick={() => openConfirmAction("approve")}
                     className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] disabled:bg-[#CBD5E1] disabled:text-[#475569] disabled:cursor-not-allowed transition-colors"
                   >
-                    {pendingAction === "approve"
-                      ? "Memproses..."
-                      : activeItem.status === "AGREED"
-                        ? "Sudah Disetujui"
-                        : activeItem.status === "PENDING_APPROVAL"
-                          ? "Setujui Deal & Terbitkan Kontrak"
-                          : "Tidak Tersedia untuk Status Ini"}
+                    {activeItem.status === "AGREED"
+                      ? "Sudah Disetujui"
+                      : activeItem.status === "PENDING_APPROVAL"
+                        ? "Setujui Deal & Terbitkan Kontrak"
+                        : "Tidak Tersedia untuk Status Ini"}
                   </button>
                 </div>
               </div>
@@ -355,6 +388,21 @@ export default function BrandHitlQueuePage() {
           )}
         </section>
       </div>
+
+      {selectedConfirm ? (
+        <ConfirmDialog
+          open
+          title={selectedConfirm.title}
+          description={selectedConfirm.description}
+          confirmLabel={selectedConfirm.confirmLabel}
+          loadingLabel="Memproses..."
+          tone={selectedConfirm.tone}
+          loading={pendingAction !== null}
+          error={actionError}
+          onConfirm={handleConfirmAction}
+          onClose={closeConfirmAction}
+        />
+      ) : null}
     </div>
   );
 }

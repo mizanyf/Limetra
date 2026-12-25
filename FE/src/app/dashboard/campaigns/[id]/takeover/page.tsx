@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { Send, UserCheck } from "lucide-react";
 import { formatIdr, type ContractStatus } from "@/lib/mock/types";
 import { StatusPill } from "@/components/portal/StatusPill";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { formatWibTime } from "@/lib/format";
 
 interface TakeoverMessage {
   id: string;
@@ -28,25 +30,12 @@ function mapSender(sender: unknown): TakeoverMessage["sender"] {
   return "ai";
 }
 
-function formatMessageTime(value: unknown): string {
-  if (!value) return "";
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return "";
-  const hhmm = date.toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Jakarta",
-  });
-  return `${hhmm} WIB`;
-}
-
 function mapMessage(raw: ApiMessage): TakeoverMessage {
   return {
     id: String(raw.id ?? `msg-${Math.random().toString(36).slice(2)}`),
     sender: mapSender(raw.sender),
     text: String(raw.body ?? ""),
-    time: formatMessageTime(raw.createdAt),
+    time: formatWibTime(raw.createdAt ?? ""),
   };
 }
 
@@ -67,6 +56,7 @@ export default function BrandTakeoverPage() {
   const [sending, setSending] = useState(false);
   const [takeoverPending, setTakeoverPending] = useState(false);
   const [takeoverError, setTakeoverError] = useState("");
+  const [confirmTakeoverOpen, setConfirmTakeoverOpen] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const normalized = searchQuery.trim().toLowerCase();
@@ -127,8 +117,7 @@ export default function BrandTakeoverPage() {
         if (signal.aborted) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
@@ -181,7 +170,9 @@ export default function BrandTakeoverPage() {
     setTakeoverPending(false);
     if (!result.ok) {
       setTakeoverError(result.error || "Gagal mengambil alih sesi.");
+      return;
     }
+    setConfirmTakeoverOpen(false);
   }
 
   async function handleSendManualReply(event: FormEvent<HTMLFormElement>) {
@@ -207,8 +198,7 @@ export default function BrandTakeoverPage() {
       const data = await res.json().catch(() => null);
 
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         return;
       }
 
@@ -357,7 +347,10 @@ export default function BrandTakeoverPage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handleTakeover}
+                    onClick={() => {
+                      setTakeoverError("");
+                      setConfirmTakeoverOpen(true);
+                    }}
                     disabled={!canTakeover || takeoverPending}
                     className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
@@ -366,21 +359,10 @@ export default function BrandTakeoverPage() {
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <span>
-                      {takeoverPending ? "Mengambil Alih..." : "Ambil Alih Sesi"}
-                    </span>
+                    <span>Ambil Alih Sesi</span>
                   </button>
                 )}
               </div>
-
-              {takeoverError ? (
-                <p
-                  role="alert"
-                  className="px-5 py-2.5 border-b border-[#FECDD3] bg-[#FFF1F2] text-[12px] text-[#BE123C]"
-                >
-                  {takeoverError}
-                </p>
-              ) : null}
 
               <div
                 className={`px-5 py-2.5 border-b border-[#F1F3F7] text-[12px] flex items-center justify-between gap-2 shrink-0 ${
@@ -513,6 +495,25 @@ export default function BrandTakeoverPage() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmTakeoverOpen && activeSession !== null}
+        title="Ambil Alih Sesi?"
+        description={`Anda akan mengambil alih percakapan dengan ${
+          activeSession?.creatorHandle ?? "kreator"
+        } secara manual. Balasan otomatis AI akan dijeda dan seluruh pesan akan dikirim sebagai Brand Manager.`}
+        confirmLabel="Ya, Ambil Alih Sesi"
+        loadingLabel="Mengambil Alih..."
+        tone="warning"
+        loading={takeoverPending}
+        error={takeoverError}
+        onConfirm={handleTakeover}
+        onClose={() => {
+          if (takeoverPending) return;
+          setConfirmTakeoverOpen(false);
+          setTakeoverError("");
+        }}
+      />
     </div>
   );
 }

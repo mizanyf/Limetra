@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -11,7 +11,9 @@ import {
 } from "lucide-react";
 import { ADMIN_KILLSWITCH_HISTORY } from "@/lib/mock/admin.mock";
 import { StatusPill } from "@/components/portal/StatusPill";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 export default function AdminKillSwitchPage() {
   const {
@@ -22,16 +24,11 @@ export default function AdminKillSwitchPage() {
     toggleCampaignEngine,
   } = useAdminPortal();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingCampaignId, setPendingCampaignId] = useState<string | null>(
+    null
+  );
 
-  useEffect(() => {
-    function onEsc(event: KeyboardEvent) {
-      if (event.key === "Escape" && confirmOpen) {
-        setConfirmOpen(false);
-      }
-    }
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [confirmOpen]);
+  useEscapeKey(confirmOpen, () => setConfirmOpen(false));
 
   const normalized = searchQuery.trim().toLowerCase();
   const filteredCampaigns = campaigns.filter((c) => {
@@ -41,10 +38,18 @@ export default function AdminKillSwitchPage() {
       c.statusNote.toLowerCase().includes(normalized)
     );
   });
+  const pendingCampaign =
+    campaigns.find((campaign) => campaign.id === pendingCampaignId) ?? null;
 
   function handleConfirmToggle() {
     setGlobalKillSwitchOn(!globalKillSwitchOn);
     setConfirmOpen(false);
+  }
+
+  function handleConfirmCampaignToggle() {
+    if (!pendingCampaign) return;
+    toggleCampaignEngine(pendingCampaign.id);
+    setPendingCampaignId(null);
   }
 
   return (
@@ -172,7 +177,7 @@ export default function AdminKillSwitchPage() {
                       aria-checked={isEffectivelyRunning}
                       aria-label={`Toggle engine ${item.campaignName}`}
                       disabled={globalKillSwitchOn}
-                      onClick={() => toggleCampaignEngine(item.id)}
+                      onClick={() => setPendingCampaignId(item.id)}
                       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${
                         isEffectivelyRunning
                           ? "bg-[#10B981] border-[#10B981]"
@@ -325,6 +330,28 @@ export default function AdminKillSwitchPage() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {pendingCampaign ? (
+        <ConfirmDialog
+          open
+          title={
+            pendingCampaign.running
+              ? "Jeda Engine Kampanye?"
+              : "Aktifkan Engine Kampanye?"
+          }
+          description={
+            pendingCampaign.running
+              ? `Engine AI untuk kampanye "${pendingCampaign.campaignName}" akan dijeda sementara. Balasan otomatis AI pada sesi kampanye ini tidak akan dikirim sampai engine diaktifkan kembali.`
+              : `Engine AI untuk kampanye "${pendingCampaign.campaignName}" akan diaktifkan kembali dan membalas sesi negosiasi secara otomatis.`
+          }
+          confirmLabel={
+            pendingCampaign.running ? "Ya, Jeda Engine" : "Ya, Aktifkan Engine"
+          }
+          tone={pendingCampaign.running ? "warning" : "primary"}
+          onConfirm={handleConfirmCampaignToggle}
+          onClose={() => setPendingCampaignId(null)}
+        />
       ) : null}
     </div>
   );

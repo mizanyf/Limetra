@@ -1,16 +1,13 @@
-import crypto from "crypto";
 import { Response, Router } from "express";
 import { z } from "zod";
+import { AUDIT_LOG_TYPES, AUDIT_SEVERITIES } from "../config/auditTypes";
 import { pool } from "../config/db";
-import { AUDIT_LOG_TYPES } from "../config/auditTypes";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { getActiveModelLabel } from "../services/gemini";
+import { makeId } from "../utils/id";
 
 const router = Router();
 router.use(requireAuth, requireRole("admin"));
-
-function makeId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
-}
 
 const killSwitchSchema = z.object({
   enabled: z.boolean(),
@@ -40,7 +37,7 @@ router.get("/ops/status", async (_req: AuthenticatedRequest, res: Response) => {
       engineStatus: killSwitchEnabled ? "PAUSED" : "ACTIVE",
       killSwitchEnabled,
       killSwitchReason: settings.rows[0]?.kill_switch_reason || null,
-      model: process.env.LLM_MODEL || "deterministic-rule-engine",
+      model: getActiveModelLabel(),
       avgLatencyMs: 0,
       activeNegotiations: activeNeg.rows[0]?.cnt ?? 0,
       blockedAttempts24h: blocked24h.rows[0]?.cnt ?? 0,
@@ -94,10 +91,19 @@ router.post("/kill-switch", async (req: AuthenticatedRequest, res: Response) => 
 });
 
 router.get("/audit-logs", async (req: AuthenticatedRequest, res: Response) => {
-  const severity = typeof req.query.severity === "string" ? req.query.severity.toUpperCase() : null;
+  const rawSeverity = typeof req.query.severity === "string" ? req.query.severity.trim() : "";
+  const severity = rawSeverity ? rawSeverity.toUpperCase() : null;
   const type = typeof req.query.type === "string" ? req.query.type.toUpperCase() : null;
   const limitRaw = Number(req.query.limit || 50);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.round(limitRaw), 1), 200) : 50;
+
+  if (severity && !(AUDIT_SEVERITIES as readonly string[]).includes(severity)) {
+    res.status(400).json({
+      error: "Severity audit tidak dikenal.",
+      allowedSeverities: AUDIT_SEVERITIES,
+    });
+    return;
+  }
 
   if (type && !(AUDIT_LOG_TYPES as readonly string[]).includes(type)) {
     res.status(400).json({

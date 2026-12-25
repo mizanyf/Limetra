@@ -23,7 +23,6 @@ interface AdminPortalContextValue {
   kolList: AdminMasterKolItem[];
   recalibrateKol: (id: string) => void;
   flagKolAnomaly: (id: string) => void;
-  apiSynced: boolean;
   error: string | null;
   refresh: () => void;
 }
@@ -35,7 +34,6 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
   const [globalKillSwitchOn, setGlobalKillSwitchOnState] = useState(false);
   const [campaigns, setCampaigns] = useState<AdminCampaignKillSwitch[]>([]);
   const [kolList, setKolList] = useState<AdminMasterKolItem[]>([]);
-  const [apiSynced, setApiSynced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -59,7 +57,6 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
         const data = await res.json();
         if (!active) return;
         setGlobalKillSwitchOnState(Boolean(data.killSwitchEnabled));
-        setApiSynced(true);
 
         const kolRes = await apiFetch("/api/admin/kols");
         if (!active) return;
@@ -197,7 +194,6 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
         kolList,
         recalibrateKol,
         flagKolAnomaly,
-        apiSynced,
         error,
         refresh,
       }}

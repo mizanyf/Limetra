@@ -142,9 +142,11 @@ Salin masing-masing berkas contoh sebelum menjalankan aplikasi secara lokal:
   - `PORT` — *Port* server *backend* (bawaan: `4000`)
   - `FRONTEND_URL` — *Origin* yang diizinkan oleh *CORS* (bawaan: `http://localhost:3000`)
   - `DATABASE_URL` — *Connection string* PostgreSQL / Supabase
-  - `LLM_API_KEY` — Kunci API penyedia *Large Language Model*
+  - `LLM_API_KEY` — Kunci API Google AI Studio (Gemini) untuk balasan agen negosiasi (jika kosong memakai template deterministik)
+  - `LLM_MODEL` — Model Gemini yang dipakai (bawaan: `gemini-3.5-flash-lite`)
   - `RESEND_API_KEY` — Kunci API Resend untuk pengiriman *email*
-  - `WEBHOOK_URL` — URL *webhook* notifikasi eksternal
+  - `RESEND_FROM` — Alamat pengirim email Resend (opsional; bawaan `Limetra <onboarding@resend.dev>`)
+  - `WEBHOOK_URL` — URL *webhook* notifikasi eksternal (belum dipakai kode)
 
 ---
 

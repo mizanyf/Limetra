@@ -1,17 +1,13 @@
-import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { buildContractPdfBuffer, formatIdr } from "../guardrails/engine";
+import { makeId } from "../utils/id";
 
 const router = Router();
 router.use(requireAuth, requireRole("brand"));
-
-function makeId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
-}
 
 async function getOwnedNegotiation(negId: string, userId: number) {
   const res = await pool.query(

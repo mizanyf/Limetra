@@ -2,9 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Lock, Save, ShieldCheck, UserCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  Lock,
+  Save,
+  Search,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import { formatIdr } from "@/lib/mock/types";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 interface TraceStep {
@@ -40,6 +48,7 @@ export default function BrandAgentBrainPage() {
   const [traceReloadKey, setTraceReloadKey] = useState(0);
   const [saveError, setSaveError] = useState("");
   const [saveSuccess, setSaveSuccess] = useState("");
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
 
   // Fetch latest trace using authenticated apiFetch
   useEffect(() => {
@@ -64,8 +73,7 @@ export default function BrandAgentBrainPage() {
         if (signal.aborted) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
@@ -99,7 +107,15 @@ export default function BrandAgentBrainPage() {
     return () => controller.abort();
   }, [campaignId, router, traceReloadKey]);
 
-  async function handleSave() {
+  function openSaveConfirm() {
+    if (savingAgentBrain) return;
+    setSaveError("");
+    setSaveSuccess("");
+    setSaveConfirmOpen(true);
+  }
+
+  async function handleConfirmSave() {
+    if (savingAgentBrain) return;
     setSaveError("");
     setSaveSuccess("");
     const result = await saveAgentBrain();
@@ -108,6 +124,7 @@ export default function BrandAgentBrainPage() {
       return;
     }
     setSaveSuccess("Pengaturan Agent Brain berhasil disimpan.");
+    setSaveConfirmOpen(false);
   }
 
   const escalationThresholdIdr = Math.round(
@@ -128,23 +145,15 @@ export default function BrandAgentBrainPage() {
         </div>
         <button
           type="button"
-          onClick={handleSave}
+          onClick={openSaveConfirm}
           disabled={savingAgentBrain}
           className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Save className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>{savingAgentBrain ? "Menyimpan..." : "Simpan Perubahan"}</span>
+          <span>Simpan Perubahan</span>
         </button>
       </div>
 
-      {saveError ? (
-        <p
-          role="alert"
-          className="rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12.5px] text-[#BE123C]"
-        >
-          {saveError}
-        </p>
-      ) : null}
       {saveSuccess ? (
         <p
           role="status"
@@ -373,7 +382,11 @@ export default function BrandAgentBrainPage() {
           ) : (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <div className="w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center mb-3">
-                <span className="text-2xl">🔍</span>
+                <Search
+                  className="w-5 h-5 text-[#6D28D9]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </div>
               <p className="text-[13px] font-medium text-[#111827] mb-1">
                 Belum Ada Jejak Evaluasi
@@ -433,6 +446,27 @@ export default function BrandAgentBrainPage() {
           </div>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={saveConfirmOpen}
+        title="Simpan Perubahan Agent Brain?"
+        description={`Batas anggaran internal (${formatIdr(
+          secretCeilingIdr
+        )}), target CPE (${formatIdr(
+          targetMaxCpeIdr
+        )}), ambang eskalasi, dan aturan benefit non-tunai akan langsung berlaku pada ronde negosiasi berikutnya.`}
+        confirmLabel="Ya, Simpan Perubahan"
+        loadingLabel="Menyimpan..."
+        tone="primary"
+        loading={savingAgentBrain}
+        error={saveError}
+        onConfirm={handleConfirmSave}
+        onClose={() => {
+          if (savingAgentBrain) return;
+          setSaveConfirmOpen(false);
+          setSaveError("");
+        }}
+      />
     </div>
   );
 }

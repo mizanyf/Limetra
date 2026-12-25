@@ -8,7 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { formatWibTime } from "@/lib/format";
 import {
   BRAND_AGENT_BRAIN_DEFAULTS,
   BRAND_TRADEOFF_RULES,
@@ -97,7 +98,6 @@ interface BrandPortalContextValue {
   toggleTradeOffRule: (id: string) => void;
   saveAgentBrain: () => Promise<HitlActionResult>;
   savingAgentBrain: boolean;
-  apiSynced: boolean;
   error: string | null;
   retry: () => void;
 }
@@ -179,7 +179,6 @@ export function BrandPortalProvider({
     tradeOffRules: BRAND_TRADEOFF_RULES,
   });
   const [savingAgentBrain, setSavingAgentBrain] = useState(false);
-  const [apiSynced, setApiSynced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -202,8 +201,7 @@ export function BrandPortalProvider({
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
@@ -279,8 +277,7 @@ export function BrandPortalProvider({
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         return { ok: false as const, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
       }
       if (!res.ok || !data.campaign) {
@@ -304,8 +301,7 @@ export function BrandPortalProvider({
         method: "DELETE",
       });
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         return { ok: false as const, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
       }
       if (!res.ok) {
@@ -355,7 +351,6 @@ export function BrandPortalProvider({
       setKpis(null);
       setCpeTrend([]);
       setIsLoading(false);
-      setApiSynced(true);
       return;
     }
 
@@ -382,8 +377,7 @@ export function BrandPortalProvider({
 
         if (!campRes.ok) {
           if (campRes.status === 401) {
-            clearStoredToken();
-            router.replace("/masuk");
+            handleUnauthorized(router);
             setSessions([]);
             setHitlQueue([]);
             setKpis(null);
@@ -425,8 +419,6 @@ export function BrandPortalProvider({
           });
         }
 
-        setApiSynced(true);
-
         // Map negotiations to sessions - NO FALLBACK to mock data
         if (Array.isArray(data.negotiations) && data.negotiations.length > 0) {
           setSessions(
@@ -452,7 +444,7 @@ export function BrandPortalProvider({
                   currentOfferIdr: Number(n.currentOfferAmount || 0),
                   projectedCpeIdr: estCpe,
                   tradeOff: n.tradeOffApplied || "Belum ada",
-                  updatedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+                  updatedAt: formatWibTime(new Date()),
                 };
               }
             )
@@ -493,8 +485,7 @@ export function BrandPortalProvider({
         if (signal.aborted) return;
         if (!brainRes.ok) {
           if (brainRes.status === 401) {
-            clearStoredToken();
-            router.replace("/masuk");
+            handleUnauthorized(router);
           } else {
             setError("Tidak dapat terhubung ke server. Coba lagi.");
           }
@@ -549,8 +540,7 @@ export function BrandPortalProvider({
 
         if (!hitlRes.ok) {
           if (hitlRes.status === 401) {
-            clearStoredToken();
-            router.replace("/masuk");
+            handleUnauthorized(router);
           }
           setHitlQueue([]);
           setIsLoading(false);
@@ -639,8 +629,7 @@ export function BrandPortalProvider({
       );
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         return { ok: false, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
       }
       if (!res.ok) {
@@ -804,8 +793,7 @@ export function BrandPortalProvider({
       const data = await res.json().catch(() => null);
 
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         rollbackToSaved();
         return { ok: false, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
       }
@@ -905,7 +893,6 @@ export function BrandPortalProvider({
         toggleTradeOffRule,
         saveAgentBrain,
         savingAgentBrain,
-        apiSynced,
         error,
         retry,
       }}

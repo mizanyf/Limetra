@@ -51,7 +51,7 @@ class LimetraFullApiContractTests(unittest.TestCase):
 
     @classmethod
     def _cleanup(cls):
-        psql(f"DELETE FROM audit_logs WHERE creator_handle IN ('@nindya.qa', '@bima.qa', '{TEST_KOL_HANDLE}') OR detail LIKE '%qa_%';")
+        psql(f"DELETE FROM audit_logs WHERE creator_handle IN ('@nindya.qa', '@bima.qa', '@raka.qa', '{TEST_KOL_HANDLE}') OR detail LIKE '%qa_%';")
         psql(f"DELETE FROM master_kols WHERE handle = '{TEST_KOL_HANDLE}';")
         psql(f"DELETE FROM users WHERE email IN ('{BRAND_A_EMAIL}', '{BRAND_B_EMAIL}', '{ADMIN_EMAIL}');")
         psql("UPDATE system_settings SET kill_switch_enabled = FALSE, kill_switch_reason = NULL WHERE id = 1;")
@@ -256,27 +256,77 @@ class LimetraFullApiContractTests(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertEqual(ops["engineStatus"], "ACTIVE")
 
-        # ADM-03 & KRE-09: Kill-switch stops creator counter with 423
+        # ADM-03 & KRE-09: Kill-switch blocks mutation entrypoints
+        # Prepare a live NEGOTIATING session and a pending invite before enabling it
+        s, _, inv_live = req(
+            "POST",
+            f"/api/campaigns/{cmp_id}/negotiations",
+            {"creatorHandle": "@bima.qa", "initialAsk": 10000000},
+            token=token_a,
+        )
+        self.assertEqual(s, 201)
+        live_token = inv_live["token"]
+        s, _, live_start = req("POST", f"/api/negotiate/{live_token}/start")
+        self.assertEqual(s, 200)
+        self.assertEqual(live_start["status"], "NEGOTIATING")
+
+        s, _, inv_pending = req(
+            "POST",
+            f"/api/campaigns/{cmp_id}/negotiations",
+            {"creatorHandle": "@raka.qa", "initialAsk": 11000000},
+            token=token_a,
+        )
+        self.assertEqual(s, 201)
+        pending_token = inv_pending["token"]
+
         s, _, ks = req("POST", "/api/admin/kill-switch", {"enabled": True, "reason": "Uji darurat"}, token=admin_token)
         self.assertEqual(s, 200)
         self.assertTrue(ks["killSwitchEnabled"])
 
-        _, _, inv2 = req("POST", f"/api/campaigns/{cmp_id}/negotiations", {"creatorHandle": "@bima.qa", "initialAsk": 10000000}, token=token_a)
-        s, _, inv2_start = req("POST", f"/api/negotiate/{inv2['token']}/start")
-        self.assertEqual(s, 200)
-        self.assertEqual(inv2_start["status"], "NEGOTIATING")
-        s, _, _ = req("POST", f"/api/negotiate/{inv2['token']}/counter", {"askedAmount": 10000000, "message": "Halo"})
-        self.assertEqual(s, 423)
+        s, _, inv_blocked = req(
+            "POST",
+            f"/api/campaigns/{cmp_id}/negotiations",
+            {"creatorHandle": "@diba.qa", "initialAsk": 10000000},
+            token=token_a,
+        )
+        self.assertEqual(s, 503)
+        self.assertIn("Kill-Switch", inv_blocked.get("error", ""))
 
-        # ADM-04: Disable kill-switch
+        s, _, start_blocked = req("POST", f"/api/negotiate/{pending_token}/start")
+        self.assertEqual(s, 503)
+        self.assertIn("Kill-Switch", start_blocked.get("error", ""))
+
+        s, _, tradeoff_blocked = req(
+            "POST",
+            f"/api/negotiate/{live_token}/tradeoff",
+            {"tradeOffOptionId": "to_1", "acceptCurrentOffer": True},
+        )
+        self.assertEqual(s, 503)
+        self.assertIn("Kill-Switch", tradeoff_blocked.get("error", ""))
+
+        s, _, counter_blocked = req(
+            "POST",
+            f"/api/negotiate/{live_token}/counter",
+            {"askedAmount": 10000000, "message": "Halo"},
+        )
+        self.assertEqual(s, 423)
+        self.assertIn("Kill-Switch", counter_blocked.get("error", ""))
+
+        # ADM-04: Disable kill-switch and confirm pending start recovers
         s, _, ks2 = req("POST", "/api/admin/kill-switch", {"enabled": False}, token=admin_token)
         self.assertEqual(s, 200)
         self.assertFalse(ks2["killSwitchEnabled"])
+        s, _, recovered_start = req("POST", f"/api/negotiate/{pending_token}/start")
+        self.assertEqual(s, 200)
+        self.assertEqual(recovered_start["status"], "NEGOTIATING")
 
-        # ADM-05: Filter admin audit logs for prompt injection
+        # ADM-05: Filter admin audit logs for prompt injection + validate severity enum
         s, _, al = req("GET", "/api/admin/audit-logs?type=PROMPT_INJECTION&severity=HIGH", token=admin_token)
         self.assertEqual(s, 200)
         self.assertGreaterEqual(len(al["logs"]), 1)
+        s, _, bad_severity = req("GET", "/api/admin/audit-logs?severity=CRITICAL", token=admin_token)
+        self.assertEqual(s, 400)
+        self.assertEqual(sorted(bad_severity.get("allowedSeverities", [])), ["HIGH", "INFO", "MEDIUM"])
 
         # ADM-06: Master KOL CRUD
         s, _, kol = req(
@@ -297,6 +347,13 @@ class LimetraFullApiContractTests(unittest.TestCase):
         s, _, rst = req("POST", "/api/admin/sandbox/reset", {}, token=admin_token)
         self.assertEqual(s, 200)
         self.assertEqual(rst["status"], "ok")
+
+        # BRD-09: Delete campaign runs in a transaction and removes related data
+        s, _, deleted = req("DELETE", f"/api/campaigns/{cmp_id}", token=token_a)
+        self.assertEqual(s, 200)
+        self.assertTrue(deleted.get("success"))
+        s, _, _ = req("GET", f"/api/campaigns/{cmp_id}", token=token_a)
+        self.assertEqual(s, 404)
 
 
 if __name__ == "__main__":

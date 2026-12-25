@@ -12,3 +12,7 @@ export const AUDIT_LOG_TYPES = [
 ] as const;
 
 export type AuditLogType = (typeof AUDIT_LOG_TYPES)[number];
+
+export const AUDIT_SEVERITIES = ["INFO", "MEDIUM", "HIGH"] as const;
+
+export type AuditSeverity = (typeof AUDIT_SEVERITIES)[number];

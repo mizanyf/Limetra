@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-react";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 interface TeamMember {
   id: string;
@@ -30,14 +31,7 @@ function DeleteCampaignModal({
   deleting: boolean;
   error: string;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape" && !deleting) onClose();
-    }
-    document.addEventListener("keydown", handleEsc);
-    return () => document.removeEventListener("keydown", handleEsc);
-  }, [open, onClose, deleting]);
+  useEscapeKey(open && !deleting, onClose);
 
   if (!open) return null;
 
@@ -183,8 +177,7 @@ export default function BrandSettingsPage() {
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           setLoadingTeam(false);
           return;
         }
@@ -241,8 +234,7 @@ export default function BrandSettingsPage() {
       );
 
       if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
+        handleUnauthorized(router);
         setSaveError("Sesi Anda telah berakhir. Silakan masuk kembali.");
         return;
       }

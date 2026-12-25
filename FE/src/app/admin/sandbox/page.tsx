@@ -13,6 +13,8 @@ import {
   type AdminSandboxScenario,
 } from "@/lib/mock/admin.mock";
 import { formatIdr, formatNumberId } from "@/lib/mock/types";
+import { getCurrentWibTime } from "@/lib/format";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export default function AdminSandboxPage() {
   const [selectedScenarioId, setSelectedScenarioId] =
@@ -31,6 +33,7 @@ export default function AdminSandboxPage() {
   const [traceOutput, setTraceOutput] =
     useState<AdminSandboxScenario>(baseScenario);
   const [lastRunTime, setLastRunTime] = useState("14:28:09 WIB");
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   function selectScenario(id: AdminSandboxScenario["id"]) {
     const found =
@@ -48,12 +51,13 @@ export default function AdminSandboxPage() {
     setLastRunTime("14:28:09 WIB");
   }
 
+  function confirmReset() {
+    handleReset();
+    setResetConfirmOpen(false);
+  }
+
   function handleRunSimulation() {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const ss = String(now.getSeconds()).padStart(2, "0");
-    setLastRunTime(`${hh}:${mm}:${ss} WIB`);
+    setLastRunTime(getCurrentWibTime({ seconds: true }));
 
     const lower = testMessage.toLowerCase();
     const isInjection =
@@ -145,7 +149,7 @@ export default function AdminSandboxPage() {
 
         <button
           type="button"
-          onClick={handleReset}
+          onClick={() => setResetConfirmOpen(true)}
           className="inline-flex items-center gap-2 h-[40px] rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 text-[13px] font-medium text-[#111827] hover:bg-[#F8FAFC] transition-colors"
         >
           <RotateCcw className="w-4 h-4 text-[#475569]" strokeWidth={1.75} aria-hidden="true" />
@@ -353,6 +357,16 @@ export default function AdminSandboxPage() {
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        title="Reset Sandbox ke Kondisi Awal?"
+        description="Skenario terpilih, parameter simulasi, pesan uji, dan hasil trace akan dikembalikan ke kondisi awal preset. Tindakan ini hanya memengaruhi sesi simulasi di halaman ini."
+        confirmLabel="Ya, Reset Sandbox"
+        tone="warning"
+        onConfirm={confirmReset}
+        onClose={() => setResetConfirmOpen(false)}
+      />
     </div>
   );
 }

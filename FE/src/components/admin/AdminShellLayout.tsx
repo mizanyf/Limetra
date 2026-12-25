@@ -17,7 +17,7 @@ import {
   WorkspaceShell,
   type SidebarNavGroup,
 } from "@/components/portal/WorkspaceShell";
-import { apiFetch, clearStoredToken } from "@/lib/api";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { AdminPortalProvider, useAdminPortal } from "./AdminPortalContext";
 
 function AdminShellInner({ children }: { children: ReactNode }) {
@@ -136,8 +136,7 @@ export function AdminShellLayout({ children }: { children: ReactNode }) {
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk?next=/admin");
+          handleUnauthorized(router, "/masuk?next=/admin");
           return;
         }
 

@@ -4,210 +4,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Plus } from "lucide-react";
-import { apiFetch, clearStoredToken } from "@/lib/api";
-
-function CreateCampaignModal({
-  open,
-  onClose,
-  onSuccess,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSuccess: (campaignId: string) => void;
-}) {
-  const router = useRouter();
-  const [title, setTitle] = useState("");
-  const [totalBudget, setTotalBudget] = useState("25000000");
-  const [secretCeiling, setSecretCeiling] = useState("2500000");
-  const [targetCpe, setTargetCpe] = useState("500");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape" && !submitting) onClose();
-    }
-    document.addEventListener("keydown", handleEsc);
-    return () => document.removeEventListener("keydown", handleEsc);
-  }, [open, onClose, submitting]);
-
-  if (!open) return null;
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-
-    const trimmed = title.trim();
-    if (trimmed.length < 3) {
-      setError("Nama kampanye minimal 3 karakter.");
-      return;
-    }
-
-    const total = Number(totalBudget);
-    const ceiling = Number(secretCeiling);
-    const cpe = Number(targetCpe);
-    if (!total || total <= 0 || !ceiling || ceiling <= 0 || !cpe || cpe <= 0) {
-      setError("Semua angka anggaran dan target CPE harus lebih dari 0.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await apiFetch("/api/campaigns", {
-        method: "POST",
-        body: JSON.stringify({
-          title: trimmed,
-          totalBudget: total,
-          secretCeiling: ceiling,
-          targetCpe: cpe,
-        }),
-      });
-
-      if (res.status === 401) {
-        clearStoredToken();
-        router.replace("/masuk");
-        setSubmitting(false);
-        return;
-      }
-
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.campaign?.id) {
-        setError(
-          typeof data?.error === "string" && data.error
-            ? data.error
-            : res.status >= 500
-              ? "Tidak dapat terhubung ke server. Coba lagi."
-              : "Gagal membuat kampanye."
-        );
-        setSubmitting(false);
-        return;
-      }
-
-      setTitle("");
-      onClose();
-      onSuccess(data.campaign.id);
-    } catch {
-      setError("Tidak dapat terhubung ke server. Coba lagi.");
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-    >
-      <div
-        className="fixed inset-0 bg-[#090514]/55"
-        onClick={() => {
-          if (!submitting) onClose();
-        }}
-      />
-      <div className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
-        <div>
-          <h2 className="text-[17px] font-semibold text-[#111827]">
-            Buat Kampanye Baru
-          </h2>
-          <p className="text-[12.5px] text-[#526075] mt-0.5">
-            Atur nama dan batas anggaran rahasia untuk negosiasi AI.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <label className="block space-y-1.5">
-            <span className="text-[12.5px] font-medium text-[#374151]">
-              Nama Kampanye
-            </span>
-            <input
-              type="text"
-              required
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Contoh: Ramadan 2026"
-              className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] focus:border-[#6D28D9] focus:outline-none"
-            />
-          </label>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <label className="block space-y-1.5">
-              <span className="text-[12.5px] font-medium text-[#374151]">
-                Total Anggaran (Rp)
-              </span>
-              <input
-                type="number"
-                required
-                min={100000}
-                step={100000}
-                value={totalBudget}
-                onChange={(e) => setTotalBudget(e.target.value)}
-                className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="text-[12.5px] font-medium text-[#374151]">
-                Target CPE (Rp)
-              </span>
-              <input
-                type="number"
-                required
-                min={10}
-                step={10}
-                value={targetCpe}
-                onChange={(e) => setTargetCpe(e.target.value)}
-                className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <label className="block space-y-1.5">
-            <span className="text-[12.5px] font-medium text-[#374151]">
-              Batas Rahasia per Kreator (Rp)
-            </span>
-            <input
-              type="number"
-              required
-              min={100000}
-              step={50000}
-              value={secretCeiling}
-              onChange={(e) => setSecretCeiling(e.target.value)}
-              className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
-            />
-          </label>
-
-          {error ? (
-            <p className="text-[12.5px] font-medium text-[#BE123C]">{error}</p>
-          ) : null}
-
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="min-h-[44px] px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {submitting ? "Menyimpan..." : "Simpan Kampanye"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CreateCampaignModal } from "@/components/brand/CreateCampaignModal";
+import { apiFetch, handleUnauthorized } from "@/lib/api";
 
 function DashboardEmptyState() {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
@@ -232,8 +36,8 @@ function DashboardEmptyState() {
     } finally {
       setLoggingOut(false);
     }
-    clearStoredToken();
-    router.push("/masuk");
+    setLogoutOpen(false);
+    handleUnauthorized(router);
   }
 
   return (
@@ -266,23 +70,36 @@ function DashboardEmptyState() {
         <div className="mt-5 space-y-2">
           <button
             type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
+            onClick={() => {
+              setLogoutError("");
+              setLogoutOpen(true);
+            }}
             className="inline-flex items-center justify-center min-h-[44px] px-2 text-[13px] text-[#64748B] hover:text-[#BE123C] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <span>{loggingOut ? "Keluar..." : "Keluar dari akun"}</span>
+            <span>Keluar dari akun</span>
           </button>
-          {logoutError ? (
-            <p role="alert" className="text-[12.5px] font-medium text-[#BE123C]">
-              {logoutError}
-            </p>
-          ) : null}
         </div>
       </div>
       <CreateCampaignModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onSuccess={(id) => router.push(`/dashboard/campaigns/${id}`)}
+      />
+      <ConfirmDialog
+        open={logoutOpen}
+        title="Keluar dari Akun?"
+        description="Sesi Anda akan diakhiri dan Anda perlu masuk kembali untuk mengakses dashboard."
+        confirmLabel="Ya, Keluar"
+        loadingLabel="Keluar..."
+        tone="danger"
+        loading={loggingOut}
+        error={logoutError}
+        onConfirm={handleLogout}
+        onClose={() => {
+          if (loggingOut) return;
+          setLogoutOpen(false);
+          setLogoutError("");
+        }}
       />
     </div>
   );
@@ -307,8 +124,7 @@ export default function DashboardRedirectPage() {
         if (!active) return;
 
         if (res.status === 401) {
-          clearStoredToken();
-          router.replace("/masuk");
+          handleUnauthorized(router);
           return;
         }
 
