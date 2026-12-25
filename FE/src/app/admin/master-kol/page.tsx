@@ -7,22 +7,29 @@ import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
 
-type PlatformFilter = "ALL" | "TikTok" | "Instagram" | "ANOMALI";
+type KolFilter = "ALL" | "TERKALIBRASI" | "ANOMALI";
+
+function formatOptionalIdr(value?: number): string {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? formatIdr(value)
+    : "—";
+}
+
+function formatOptionalCount(value?: number): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? formatNumberId(value)
+    : "—";
+}
 
 export default function AdminMasterKolPage() {
-  const { searchQuery, kolList, recalibrateKol, flagKolAnomaly } =
+  const { searchQuery, kolList, recalibrateKol, flagKolAnomaly, refresh } =
     useAdminPortal();
-  const [filter, setFilter] = useState<PlatformFilter>("ALL");
+  const [filter, setFilter] = useState<KolFilter>("ALL");
   const [selectedId, setSelectedId] = useState<string>(kolList[0]?.id ?? "");
 
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = kolList.filter((item) => {
-    if (filter === "TikTok" && !item.platform.includes("TikTok")) return false;
-    if (
-      filter === "Instagram" &&
-      !item.platform.includes("Instagram") &&
-      !item.platform.includes("IG")
-    ) {
+    if (filter === "TERKALIBRASI" && item.calibrationStatus !== "TERKALIBRASI") {
       return false;
     }
     if (filter === "ANOMALI" && item.calibrationStatus !== "ANOMALI ER") {
@@ -31,7 +38,7 @@ export default function AdminMasterKolPage() {
     if (!normalized) return true;
     return (
       item.handle.toLowerCase().includes(normalized) ||
-      item.platform.toLowerCase().includes(normalized) ||
+      item.niche.toLowerCase().includes(normalized) ||
       item.calibrationStatus.toLowerCase().includes(normalized)
     );
   });
@@ -42,6 +49,28 @@ export default function AdminMasterKolPage() {
   const anomalyCount = kolList.filter(
     (k) => k.calibrationStatus === "ANOMALI ER"
   ).length;
+  const calibratedCount = kolList.filter(
+    (k) => k.calibrationStatus === "TERKALIBRASI"
+  ).length;
+  const calibratedPct =
+    kolList.length > 0
+      ? Math.round((calibratedCount / kolList.length) * 100)
+      : 0;
+
+  const benchmarkValues = kolList
+    .map((k) => k.benchmarkCpeIdr)
+    .filter((v): v is number => typeof v === "number" && v > 0)
+    .sort((a, b) => a - b);
+  const medianBenchmark =
+    benchmarkValues.length > 0
+      ? benchmarkValues.length % 2 === 1
+        ? benchmarkValues[(benchmarkValues.length - 1) / 2]
+        : Math.round(
+            (benchmarkValues[benchmarkValues.length / 2 - 1] +
+              benchmarkValues[benchmarkValues.length / 2]) /
+              2
+          )
+      : null;
 
   return (
     <div className="space-y-6">
@@ -58,27 +87,29 @@ export default function AdminMasterKolPage() {
 
         <button
           type="button"
-          onClick={() => {
-            if (activeKol) recalibrateKol(activeKol.id);
-          }}
+          onClick={refresh}
           className="inline-flex items-center gap-2 h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
         >
           <RefreshCw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>Sinkronisasi Metrik</span>
+          <span>Muat Ulang Data</span>
         </button>
       </div>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
           label="Total KOL Terindeks"
-          value="342"
-          sublabel="Data metrik publik"
+          value={String(kolList.length)}
+          sublabel="Data Master KOL dari server"
           tone="violet"
         />
         <KpiCard
           label="Metrik Terkalibrasi"
-          value="96%"
-          sublabel="Sinkronisasi kurang dari 24 jam"
+          value={kolList.length > 0 ? `${calibratedPct}%` : "—"}
+          sublabel={
+            kolList.length > 0
+              ? `${calibratedCount} dari ${kolList.length} KOL`
+              : "Belum ada data KOL"
+          }
           tone="emerald"
         />
         <KpiCard
@@ -88,8 +119,8 @@ export default function AdminMasterKolPage() {
           tone="amber"
         />
         <KpiCard
-          label="Median CPE Global"
-          value="Rp 472"
+          label="Median Benchmark CPE"
+          value={medianBenchmark !== null ? formatIdr(medianBenchmark) : "—"}
           sublabel="Benchmark lintas kampanye"
           tone="slate"
         />
@@ -99,16 +130,15 @@ export default function AdminMasterKolPage() {
         <section className="lg:col-span-8 rounded-[14px] bg-white border border-[#EAECEF] overflow-hidden">
           <div
             role="tablist"
-            aria-label="Filter platform kreator"
+            aria-label="Filter kalibrasi kreator"
             className="flex flex-wrap items-center gap-4 border-b border-[#EAECEF] px-4"
           >
             {(
               [
                 { id: "ALL", label: "Semua" },
-                { id: "TikTok", label: "TikTok" },
-                { id: "Instagram", label: "Instagram" },
+                { id: "TERKALIBRASI", label: "Terkalibrasi" },
                 { id: "ANOMALI", label: "Anomali" },
-              ] as { id: PlatformFilter; label: string }[]
+              ] as { id: KolFilter; label: string }[]
             ).map((tab) => {
               const active = filter === tab.id;
               return (
@@ -135,9 +165,10 @@ export default function AdminMasterKolPage() {
               <thead>
                 <tr className="border-b border-[#F1F3F7] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#526075]">
                   <th className="py-3 px-4">Handle</th>
-                  <th className="py-3 px-3">Platform</th>
-                  <th className="py-3 px-3">Avg Views</th>
-                  <th className="py-3 px-3">ER%</th>
+                  <th className="py-3 px-3">Niche</th>
+                  <th className="py-3 px-3">Avg Engagement</th>
+                  <th className="py-3 px-3">Reference Rate</th>
+                  <th className="py-3 px-3">Max Limit</th>
                   <th className="py-3 px-3">Benchmark CPE</th>
                   <th className="py-3 px-4 text-right">Kalibrasi</th>
                 </tr>
@@ -146,10 +177,12 @@ export default function AdminMasterKolPage() {
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-10 px-4 text-center text-[#526075]"
                     >
-                      Tidak ada kreator yang cocok dengan filter saat ini.
+                      {kolList.length === 0
+                        ? "Belum ada data Master KOL di server."
+                        : "Tidak ada kreator yang cocok dengan filter saat ini."}
                     </td>
                   </tr>
                 ) : (
@@ -174,22 +207,19 @@ export default function AdminMasterKolPage() {
                           {kol.handle}
                         </td>
                         <td className="py-3.5 px-3 text-[#4B5563] whitespace-nowrap">
-                          {kol.platform}
+                          {kol.niche}
                         </td>
                         <td className="py-3.5 px-3 font-semibold text-[#111827] tabular-nums whitespace-nowrap">
-                          {formatNumberId(kol.avgViews)}
+                          {formatOptionalCount(kol.publicAvgEngagement)}
                         </td>
-                        <td
-                          className={`py-3.5 px-3 font-semibold tabular-nums whitespace-nowrap ${
-                            kol.calibrationStatus === "ANOMALI ER"
-                              ? "text-[#BE123C]"
-                              : "text-[#047857]"
-                          }`}
-                        >
-                          {kol.engagementRate.toString().replace(".", ",")}%
+                        <td className="py-3.5 px-3 text-[#4B5563] tabular-nums whitespace-nowrap">
+                          {formatOptionalIdr(kol.referenceRate)}
+                        </td>
+                        <td className="py-3.5 px-3 text-[#4B5563] tabular-nums whitespace-nowrap">
+                          {formatOptionalIdr(kol.maxLimit)}
                         </td>
                         <td className="py-3.5 px-3 font-semibold text-[#111827] tabular-nums whitespace-nowrap">
-                          {formatIdr(kol.benchmarkCpeIdr)} / eng.
+                          {formatOptionalIdr(kol.benchmarkCpeIdr)}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <StatusPill status={kol.calibrationStatus} />
@@ -213,53 +243,72 @@ export default function AdminMasterKolPage() {
                 <h2 className="text-[16px] font-semibold text-[#111827] mt-0.5">
                   {activeKol.handle}
                 </h2>
+                <p className="text-[12px] text-[#526075] mt-0.5">
+                  {activeKol.niche || "Niche belum diisi"}
+                </p>
               </div>
 
-              <dl className="grid grid-cols-3 gap-3 pb-4 border-b border-[#F1F3F7]">
+              <dl className="grid grid-cols-2 gap-3 pb-4 border-b border-[#F1F3F7]">
                 <div>
-                  <dt className="text-[11px] text-[#526075]">Avg Views</dt>
-                  <dd className="text-[15px] font-semibold text-[#111827] tabular-nums mt-0.5">
-                    {formatNumberId(activeKol.avgViews)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] text-[#526075]">ER Publik</dt>
+                  <dt className="text-[11px] text-[#526075]">
+                    Avg Engagement Publik
+                  </dt>
                   <dd className="text-[15px] font-semibold text-[#047857] tabular-nums mt-0.5">
-                    {activeKol.engagementRate.toString().replace(".", ",")}%
+                    {formatOptionalCount(activeKol.publicAvgEngagement)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-[#526075]">Konsistensi</dt>
+                  <dt className="text-[11px] text-[#526075]">Benchmark CPE</dt>
                   <dd className="text-[15px] font-semibold text-[#5B21B6] tabular-nums mt-0.5">
-                    {activeKol.consistencyPct}%
+                    {formatOptionalIdr(activeKol.benchmarkCpeIdr)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[#526075]">Reference Rate</dt>
+                  <dd className="text-[15px] font-semibold text-[#111827] tabular-nums mt-0.5">
+                    {formatOptionalIdr(activeKol.referenceRate)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[#526075]">Max Limit</dt>
+                  <dd className="text-[15px] font-semibold text-[#111827] tabular-nums mt-0.5">
+                    {formatOptionalIdr(activeKol.maxLimit)}
                   </dd>
                 </div>
               </dl>
 
               <p className="text-[12px] text-[#526075] leading-relaxed pb-4 border-b border-[#F1F3F7]">
-                Hanya menyimpan metrik publik, tanpa data tarif rahasia atau
-                plafon internal Brand.
+                Metrik publik dan kalibrasi benchmark tersimpan di Master KOL
+                server. Data terkalibrasi tidak membagikan batas anggaran
+                internal kampanye ke AI.
               </p>
 
               <div className="space-y-2 pb-4 border-b border-[#F1F3F7]">
                 <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#526075]">
                   Riwayat 3 Sesi Terakhir
                 </p>
-                <div className="divide-y divide-[#F1F3F7]">
-                  {activeKol.recentSessions.map((ses, idx) => (
-                    <div
-                      key={idx}
-                      className="py-2 first:pt-1 last:pb-0 flex items-center justify-between text-[12.5px]"
-                    >
-                      <span className="font-medium text-[#111827]">
-                        {ses.campaign}
-                      </span>
-                      <span className="font-semibold text-[#047857] tabular-nums">
-                        {formatIdr(ses.cpeIdr)} / eng.
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {activeKol.recentSessions &&
+                activeKol.recentSessions.length > 0 ? (
+                  <div className="divide-y divide-[#F1F3F7]">
+                    {activeKol.recentSessions.map((ses, idx) => (
+                      <div
+                        key={idx}
+                        className="py-2 first:pt-1 last:pb-0 flex items-center justify-between text-[12.5px]"
+                      >
+                        <span className="font-medium text-[#111827]">
+                          {ses.campaign}
+                        </span>
+                        <span className="font-semibold text-[#047857] tabular-nums">
+                          {formatIdr(ses.cpeIdr)} / eng.
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[12.5px] text-[#526075]">
+                    Belum ada riwayat sesi tercatat untuk kreator ini.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2 pt-0.5">

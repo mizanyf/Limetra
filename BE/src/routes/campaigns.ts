@@ -53,11 +53,63 @@ const updateCampaignSchema = z.object({
   status: z.enum(["ACTIVE", "PAUSED", "COMPLETED"]).optional(),
 });
 
+const creatorHandlePattern = /^@?[A-Za-z0-9._]{2,30}$/;
+
 const inviteCreatorSchema = z.object({
-  creatorHandle: z.string().trim().min(2, "Handle kreator wajib diisi.").max(120),
+  creatorHandle: z
+    .string()
+    .trim()
+    .min(2, "Handle kreator wajib diisi.")
+    .max(31, "Handle kreator maksimal 30 karakter.")
+    .refine((value) => creatorHandlePattern.test(value), {
+      message:
+        "Format handle kreator tidak valid. Gunakan huruf, angka, titik, atau garis bawah (2–30 karakter).",
+    }),
   initialAsk: z.number().nonnegative().optional().default(0),
   publicAvgEngagement: z.number().int().positive().optional().default(25000),
+  deliverables: z
+    .union([
+      z.array(z.string().trim().min(1)).max(20),
+      z.string().trim().min(1).max(300),
+    ])
+    .optional(),
+  brief: z.string().trim().max(2000).optional(),
 });
+
+const daysQuerySchema = z.coerce.number().int().min(1).max(365);
+
+function parseDaysQuery(value: unknown): { ok: true; days: number } | { ok: false } {
+  if (value === undefined || value === "") {
+    return { ok: true, days: 30 };
+  }
+  const parsed = daysQuerySchema.safeParse(value);
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return { ok: true, days: parsed.data };
+}
+
+function normalizeDeliverables(
+  input: string[] | string | undefined,
+  fallback: unknown
+): string[] {
+  if (Array.isArray(input)) {
+    return input.map((item) => item.trim()).filter(Boolean);
+  }
+  if (typeof input === "string") {
+    return input
+      .split(/[\n,]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (Array.isArray(fallback)) {
+    return fallback
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
 
 const agentBrainSchema = z.object({
   secretCeiling: z.number().positive().optional(),
@@ -76,6 +128,7 @@ const agentBrainSchema = z.object({
     )
     .optional(),
   autoEscalateAbovePercent: z.number().int().min(100).max(300).optional(),
+  manualTakeoverActive: z.boolean().optional(),
 });
 
 const campaignSettingsSchema = z.object({
@@ -151,7 +204,7 @@ router.get("/:id", async (req: AuthenticatedRequest, res: Response) => {
     const negRes = await pool.query(
       `SELECT id, creator_handle, token, status, public_avg_engagement,
               creator_asked_amount, current_offer_amount, rounds_used,
-              trade_off_applied, approved_at, updated_at
+              trade_off_applied, approved_at, updated_at, deliverables, brief
        FROM negotiations WHERE campaign_id = $1 ORDER BY updated_at DESC`,
       [check.row.id]
     );
@@ -169,6 +222,8 @@ router.get("/:id", async (req: AuthenticatedRequest, res: Response) => {
         currentOfferAmount: Number(n.current_offer_amount),
         roundsUsed: n.rounds_used,
         tradeOffApplied: n.trade_off_applied,
+        deliverables: Array.isArray(n.deliverables) ? n.deliverables : [],
+        brief: n.brief ?? null,
         approvedAt: n.approved_at,
         magicLink: `${frontendUrl}/negotiate/${n.token}`,
         updatedAt: n.updated_at,
@@ -300,12 +355,49 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       ? parsed.data.creatorHandle
       : `@${parsed.data.creatorHandle}`;
     const initialOffer = Math.round(Number(check.row.secret_ceiling) * 0.85);
+    const deliverables = normalizeDeliverables(
+      parsed.data.deliverables,
+      check.row.deliverables
+    );
+    const brief = parsed.data.brief?.trim() || null;
+
+    const existing = await pool.query(
+      `SELECT id FROM negotiations
+       WHERE campaign_id = $1 AND LOWER(creator_handle) = LOWER($2)
+       LIMIT 1`,
+      [check.row.id, handle]
+    );
+    if (existing.rowCount && existing.rowCount > 0) {
+      res.status(409).json({
+        error: `Kreator ${handle} sudah diundang ke kampanye ini.`,
+      });
+      return;
+    }
 
     await pool.query(
-      `INSERT INTO negotiations (id, campaign_id, creator_handle, token, status, public_avg_engagement, creator_asked_amount, current_offer_amount)
-       VALUES ($1, $2, $3, $4, 'INVITED', $5, $6, $7)`,
-      [negId, check.row.id, handle, token, parsed.data.publicAvgEngagement, Math.round(parsed.data.initialAsk), initialOffer]
+      `INSERT INTO negotiations (id, campaign_id, creator_handle, token, status, public_avg_engagement, creator_asked_amount, current_offer_amount, deliverables, brief)
+       VALUES ($1, $2, $3, $4, 'INVITED', $5, $6, $7, $8::jsonb, $9)`,
+      [
+        negId,
+        check.row.id,
+        handle,
+        token,
+        parsed.data.publicAvgEngagement,
+        Math.round(parsed.data.initialAsk),
+        initialOffer,
+        JSON.stringify(deliverables),
+        brief,
+      ]
     );
+
+    const briefParts: string[] = [];
+    if (deliverables.length > 0) {
+      briefParts.push(`Deliverables: ${deliverables.join(", ")}.`);
+    }
+    if (brief) {
+      briefParts.push(`Brief: ${brief}`);
+    }
+    const briefSuffix = briefParts.length > 0 ? ` ${briefParts.join(" ")}` : "";
 
     await pool.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
@@ -313,7 +405,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       [
         makeId("msg"),
         negId,
-        `Halo ${handle}, kami dari ${req.user!.brandName} ingin berdiskusi untuk kampanye "${check.row.title}". Penawaran awal kami sebesar ${formatIdr(initialOffer)}.`,
+        `Halo ${handle}, kami dari ${req.user!.brandName} ingin berdiskusi untuk kampanye "${check.row.title}". Penawaran awal kami sebesar ${formatIdr(initialOffer)}.${briefSuffix}`,
         initialOffer,
       ]
     );
@@ -325,8 +417,20 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       creatorHandle: handle,
       token,
       magicLink: `${frontendUrl}/negotiate/${token}`,
+      publicAvgEngagement: parsed.data.publicAvgEngagement,
+      creatorAskedAmount: Math.round(parsed.data.initialAsk),
+      currentOfferAmount: initialOffer,
+      deliverables,
+      brief,
     });
   } catch (err) {
+    const pgErr = err as { code?: string };
+    if (pgErr.code === "23505") {
+      res.status(409).json({
+        error: "Kreator tersebut sudah diundang ke kampanye ini.",
+      });
+      return;
+    }
     console.error("POST /api/campaigns/:id/negotiations error:", err);
     res.status(500).json({ error: "Gagal mengundang kreator." });
   }
@@ -363,6 +467,7 @@ router.get("/:id/hitl-queue", async (req: AuthenticatedRequest, res: Response) =
           status: n.status,
           creatorAskedAmount: Number(n.creator_asked_amount),
           proposedAmount: proposed,
+          publicAvgEngagement: Number(n.public_avg_engagement),
           estimatedCpe: estCpe,
           tradeOffApplied: n.trade_off_applied,
           withinBudgetFence: proposed <= ceiling && estCpe <= targetCpe,
@@ -394,6 +499,7 @@ router.get("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response) 
       allowNonCashTradeOff: Boolean(check.row.allow_non_cash_tradeoff),
       tradeOffRules: check.row.trade_off_rules,
       autoEscalateAbovePercent: Number(check.row.auto_escalate_above_percent),
+      manualTakeoverActive: Boolean(check.row.manual_takeover_active),
     });
   } catch (err) {
     console.error("GET /api/campaigns/:id/agent-brain error:", err);
@@ -424,9 +530,10 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
            allow_non_cash_tradeoff = COALESCE($4, allow_non_cash_tradeoff),
            trade_off_rules = COALESCE($5::jsonb, trade_off_rules),
            auto_escalate_above_percent = COALESCE($6, auto_escalate_above_percent),
+           manual_takeover_active = COALESCE($7, manual_takeover_active),
            updated_at = NOW()
-       WHERE id = $7
-       RETURNING secret_ceiling, target_cpe, max_rounds, allow_non_cash_tradeoff, trade_off_rules, auto_escalate_above_percent`,
+       WHERE id = $8
+       RETURNING secret_ceiling, target_cpe, max_rounds, allow_non_cash_tradeoff, trade_off_rules, auto_escalate_above_percent, manual_takeover_active`,
       [
         d.secretCeiling !== undefined ? Math.round(d.secretCeiling) : null,
         d.targetCpe !== undefined ? Math.round(d.targetCpe) : null,
@@ -434,6 +541,7 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
         d.allowNonCashTradeOff ?? null,
         d.tradeOffRules ? JSON.stringify(d.tradeOffRules) : null,
         d.autoEscalateAbovePercent ?? null,
+        d.manualTakeoverActive ?? null,
         check.row.id,
       ]
     );
@@ -446,6 +554,7 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
       allowNonCashTradeOff: Boolean(row.allow_non_cash_tradeoff),
       tradeOffRules: row.trade_off_rules,
       autoEscalateAbovePercent: Number(row.auto_escalate_above_percent),
+      manualTakeoverActive: Boolean(row.manual_takeover_active),
     });
   } catch (err) {
     console.error("PATCH /api/campaigns/:id/agent-brain error:", err);
@@ -462,7 +571,7 @@ router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) =>
     }
 
     const result = await pool.query(
-      `SELECT id, creator_handle, current_offer_amount, trade_off_applied, approved_at
+      `SELECT id, creator_handle, current_offer_amount, public_avg_engagement, trade_off_applied, approved_at
        FROM negotiations
        WHERE campaign_id = $1 AND status = 'AGREED'
        ORDER BY approved_at DESC`,
@@ -474,6 +583,7 @@ router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) =>
         negotiationId: r.id,
         creatorHandle: r.creator_handle,
         agreedAmount: Number(r.current_offer_amount),
+        publicAvgEngagement: Number(r.public_avg_engagement),
         tradeOffApplied: r.trade_off_applied,
         approvedAt: r.approved_at,
         contractPdfUrl: `/api/negotiations/${r.id}/contract/pdf`,
@@ -531,8 +641,12 @@ router.get("/:id/kpis", async (req: AuthenticatedRequest, res: Response) => {
     const targetCpe = Number(check.row.target_cpe);
     
     // Parse period filter from query params
-    const daysParam = req.query.days ? Number(req.query.days) : 30;
-    const days = Math.min(Math.max(daysParam, 1), 365); // clamp between 1-365
+    const daysResult = parseDaysQuery(req.query.days);
+    if (!daysResult.ok) {
+      res.status(400).json({ error: "Parameter days harus berupa bilangan bulat antara 1 dan 365." });
+      return;
+    }
+    const days = daysResult.days;
     
     // Get negotiations count and stats within period
     const statsRes = await pool.query(
@@ -587,8 +701,12 @@ router.get("/:id/cpe-trend", async (req: AuthenticatedRequest, res: Response) =>
     const targetCpe = Number(check.row.target_cpe);
     
     // Parse period filter from query params
-    const daysParam = req.query.days ? Number(req.query.days) : 30;
-    const days = Math.min(Math.max(daysParam, 1), 365);
+    const daysResult = parseDaysQuery(req.query.days);
+    if (!daysResult.ok) {
+      res.status(400).json({ error: "Parameter days harus berupa bilangan bulat antara 1 dan 365." });
+      return;
+    }
+    const days = daysResult.days;
     const weeks = Math.ceil(days / 7);
 
     // Get weekly CPE trend from agreed negotiations grouped by week
@@ -612,25 +730,14 @@ router.get("/:id/cpe-trend", async (req: AuthenticatedRequest, res: Response) =>
       [check.row.id, days, weeks]
     );
 
-    // Format for chart
-    const trend = trendRes.rows.map((row, idx) => {
-      const weekDate = new Date(row.week_start);
-      const weekLabel = `Min ${idx + 1}`;
-      return {
-        week: weekLabel,
-        projectedCpe: row.avg_cpe ? Math.round(Number(row.avg_cpe)) : targetCpe,
+    // Format for chart; only include weeks that have real agreed-deal CPE data
+    const trend = trendRes.rows
+      .filter((row) => row.avg_cpe !== null && row.avg_cpe !== undefined)
+      .map((row, idx) => ({
+        week: `Min ${idx + 1}`,
+        projectedCpe: Math.round(Number(row.avg_cpe)),
         targetCpe,
-      };
-    });
-
-    // If no data yet, return single current point
-    if (trend.length === 0) {
-      trend.push({
-        week: "Min 1",
-        projectedCpe: targetCpe,
-        targetCpe,
-      });
-    }
+      }));
 
     res.status(200).json({ trend });
   } catch (err) {

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  AlertTriangle,
   Check,
   ChevronDown,
   FileText,
@@ -148,11 +150,11 @@ function CreateCampaignModal({
   useEffect(() => {
     if (!open) return;
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     }
     document.addEventListener("keydown", handleEsc);
     return () => document.removeEventListener("keydown", handleEsc);
-  }, [open, onClose]);
+  }, [open, onClose, submitting]);
 
   if (!open) return null;
 
@@ -202,9 +204,11 @@ function CreateCampaignModal({
     >
       <div
         className="fixed inset-0 bg-[#090514]/55"
-        onClick={onClose}
+        onClick={() => {
+          if (!submitting) onClose();
+        }}
       />
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
+      <div className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2
@@ -220,8 +224,9 @@ function CreateCampaignModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             aria-label="Tutup modal buat kampanye"
-            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6]"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -298,14 +303,15 @@ function CreateCampaignModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC]"
+              disabled={submitting}
+              className="min-h-[44px] px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="h-10 px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60"
+              className="min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submitting ? "Menyimpan..." : "Simpan Kampanye"}
             </button>
@@ -325,6 +331,9 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     setSearchQuery,
     pendingHitlCount,
     manualTakeoverActive,
+    error,
+    retry,
+    campaignNotFound,
   } = useBrandPortal();
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -336,6 +345,36 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     (campaignsLoaded &&
       (campaigns.length === 0 || !campaigns.some((c) => c.id === campaignId)));
 
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white px-6">
+        <div
+          role="alert"
+          className="max-w-md w-full text-center space-y-4"
+        >
+          <div className="mx-auto w-12 h-12 rounded-full bg-[#FEF2F2] flex items-center justify-center">
+            <AlertTriangle
+              className="w-5 h-5 text-[#BE123C]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </div>
+          <h1 className="text-[20px] font-semibold text-[#111827]">
+            Tidak dapat terhubung ke server
+          </h1>
+          <p className="text-[13px] text-[#526075]">{error}</p>
+          <button
+            type="button"
+            onClick={retry}
+            className="inline-flex items-center justify-center h-10 px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!campaignsLoaded) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
@@ -344,7 +383,36 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     );
   }
 
-  // ponytail: jika belum ada/valid campaign, skip shell agar child bisa redirect / empty state
+  if (campaignNotFound) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white px-6">
+        <div className="max-w-md w-full text-center space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center">
+            <AlertTriangle
+              className="w-5 h-5 text-[#B45309]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          </div>
+          <h1 className="text-[20px] font-semibold text-[#111827]">
+            Kampanye tidak ditemukan
+          </h1>
+          <p className="text-[13px] text-[#526075]">
+            Kampanye dengan ID tersebut tidak tersedia atau bukan milik akun
+            Anda.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Kembali ke Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // ponytail: placeholder id atau belum ada kampanye, biarkan child menangani redirect / empty state
   if (!hasCampaigns || isInvalidCampaign) {
     return <>{children}</>;
   }

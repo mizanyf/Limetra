@@ -79,6 +79,7 @@ export function WorkspaceShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -86,25 +87,40 @@ export function WorkspaceShell({
         setMobileOpen(false);
         setHelpOpen(false);
         setNotifOpen(false);
-        setLogoutOpen(false);
+        if (!loggingOut) {
+          setLogoutOpen(false);
+          setLogoutError("");
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [loggingOut]);
 
   async function handleConfirmLogout() {
+    if (loggingOut) return;
     setLoggingOut(true);
+    setLogoutError("");
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const res = await apiFetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok && res.status !== 401) {
+        const data = await res.json().catch(() => ({}));
+        setLogoutError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "Gagal keluar dari akun. Coba lagi."
+        );
+        return;
+      }
     } catch {
-      // Tetap bersihkan sesi lokal jika request gagal
+      setLogoutError("Tidak dapat terhubung ke server. Coba lagi.");
+      return;
     } finally {
-      clearStoredToken();
       setLoggingOut(false);
-      setLogoutOpen(false);
-      router.push("/");
     }
+    clearStoredToken();
+    setLogoutOpen(false);
+    router.push("/masuk");
   }
 
   function isActiveItem(item: SidebarNavItem) {
@@ -174,7 +190,7 @@ export function WorkspaceShell({
                 aria-expanded={!collapsed}
                 aria-label={collapsed ? "Buka sidebar" : "Ciutkan sidebar"}
                 title={collapsed ? "Buka sidebar" : "Ciutkan sidebar"}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
               >
                 {collapsed ? (
                   <PanelLeftOpen size={17} strokeWidth={1.5} aria-hidden="true" />
@@ -234,7 +250,7 @@ export function WorkspaceShell({
                           aria-current={active ? "page" : undefined}
                           className={`flex items-center ${
                             isIconOnly ? "justify-center px-0" : "justify-between px-3"
-                          } min-h-[38px] rounded-xl text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD] ${
+                          } min-h-[44px] rounded-xl text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD] ${
                             active
                               ? "bg-white/[0.08] text-white font-medium"
                               : "text-[#94A3B8] font-normal hover:bg-white/[0.04] hover:text-white"
@@ -295,10 +311,13 @@ export function WorkspaceShell({
             </div>
             <button
               type="button"
-              onClick={() => setLogoutOpen(true)}
+              onClick={() => {
+                setLogoutError("");
+                setLogoutOpen(true);
+              }}
               aria-label="Keluar dari akun"
               title="Keluar"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.08] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD] shrink-0"
             >
               <LogOut className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -404,7 +423,7 @@ export function WorkspaceShell({
                       type="button"
                       onClick={() => setNotifOpen(false)}
                       aria-label="Tutup ringkasan status"
-                      className="p-1 rounded-md text-[#526075] hover:text-[#111827]"
+                      className="min-h-[44px] min-w-[44px] -m-2 inline-flex items-center justify-center rounded-md text-[#526075] hover:text-[#111827]"
                     >
                       <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
@@ -444,8 +463,12 @@ export function WorkspaceShell({
           role="dialog"
           aria-modal="true"
           aria-labelledby="portal-help-title"
+          onClick={() => setHelpOpen(false)}
         >
-          <div className="w-full max-w-md rounded-[14px] bg-white border border-[#EAECEF] p-6 shadow-[0_8px_30px_rgba(15,23,42,0.12)] space-y-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[14px] bg-white border border-[#EAECEF] p-6 shadow-[0_8px_30px_rgba(15,23,42,0.12)] space-y-4"
+          >
             <div className="flex items-start justify-between gap-3">
               <h2
                 id="portal-help-title"
@@ -457,7 +480,7 @@ export function WorkspaceShell({
                 type="button"
                 onClick={() => setHelpOpen(false)}
                 aria-label="Tutup dialog bantuan"
-                className="p-1 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6]"
+                className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 inline-flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6]"
               >
                 <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               </button>
@@ -471,16 +494,9 @@ export function WorkspaceShell({
                 <Link
                   href="/dashboard"
                   onClick={() => setHelpOpen(false)}
-                  className="text-[#6D28D9] font-medium hover:underline"
+                  className="inline-flex items-center min-h-[44px] text-[#6D28D9] font-medium hover:underline"
                 >
                   Portal Brand
-                </Link>
-                <Link
-                  href="/admin"
-                  onClick={() => setHelpOpen(false)}
-                  className="text-[#6D28D9] font-medium hover:underline"
-                >
-                  Super Admin
                 </Link>
               </div>
             </div>
@@ -488,7 +504,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => setHelpOpen(false)}
-                className="rounded-[10px] bg-[#6D28D9] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
+                className="min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
               >
                 Tutup
               </button>
@@ -503,8 +519,17 @@ export function WorkspaceShell({
           role="dialog"
           aria-modal="true"
           aria-labelledby="portal-logout-title"
+          onClick={() => {
+            if (!loggingOut) {
+              setLogoutOpen(false);
+              setLogoutError("");
+            }
+          }}
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2
@@ -520,20 +545,36 @@ export function WorkspaceShell({
               </div>
               <button
                 type="button"
-                onClick={() => setLogoutOpen(false)}
+                disabled={loggingOut}
+                onClick={() => {
+                  setLogoutOpen(false);
+                  setLogoutError("");
+                }}
                 aria-label="Tutup dialog keluar"
-                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6]"
+                className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 
+            {logoutError ? (
+              <p
+                role="alert"
+                className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12.5px] font-medium text-[#BE123C]"
+              >
+                {logoutError}
+              </p>
+            ) : null}
+
             <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setLogoutOpen(false)}
+                onClick={() => {
+                  setLogoutOpen(false);
+                  setLogoutError("");
+                }}
                 disabled={loggingOut}
-                className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60"
+                className="min-h-[44px] px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 Batal
               </button>
@@ -541,7 +582,7 @@ export function WorkspaceShell({
                 type="button"
                 onClick={handleConfirmLogout}
                 disabled={loggingOut}
-                className="h-10 px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60"
+                className="min-h-[44px] px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loggingOut ? "Keluar..." : "Ya, Keluar"}
               </button>

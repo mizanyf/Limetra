@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Check, Copy, ExternalLink, Plus, X } from "lucide-react";
 import type { BrandNegotiationSession } from "@/lib/mock/brand.mock";
 import { formatIdr } from "@/lib/mock/types";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { BrandCpeChart } from "@/components/brand/BrandCpeChart";
@@ -17,62 +18,73 @@ const DELIVERABLE_PRESETS = [
   "2x TikTok Video + Paid Ads Whitelisting 30 Hari",
 ];
 
+const PERIOD_OPTIONS = [
+  { days: 7, label: "7 Hari Terakhir" },
+  { days: 30, label: "30 Hari Terakhir" },
+  { days: 90, label: "90 Hari Terakhir" },
+];
+
+const CREATOR_HANDLE_PATTERN = /^@?[A-Za-z0-9._]{2,30}$/;
+
 export default function BrandCampaignOverviewPage() {
   const router = useRouter();
   const {
     campaignId,
-    campaigns,
     campaignsLoaded,
+    campaignNotFound,
     searchQuery,
     setSearchQuery,
     sessions,
     kpis,
     isLoading,
+    periodDays,
+    setPeriodDays,
+    refreshCampaign,
     takeoverSessionById,
   } = useBrandPortal();
 
-  const isInvalidCampaign =
-    campaignId === "demo" ||
-    campaignId === "new" ||
-    (campaignsLoaded &&
-      (campaigns.length === 0 || !campaigns.some((c) => c.id === campaignId)));
+  const isPlaceholderCampaign =
+    campaignId === "demo" || campaignId === "new";
 
-  const [period, setPeriod] = useState("30 Hari Terakhir");
-
-  // Modal Buat Magic Link Kreator
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteHandle, setInviteHandle] = useState("@kreator");
   const [inviteDeliverable, setInviteDeliverable] = useState(DELIVERABLE_PRESETS[0]);
   const [inviteBrief, setInviteBrief] = useState(
     "Ulasan produk autentik dengan fokus manfaat harian dan ajakan diskusi di komentar."
   );
+  const [inviteInitialAsk, setInviteInitialAsk] = useState("0");
   const [inviteError, setInviteError] = useState("");
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+
+  const periodLabel =
+    PERIOD_OPTIONS.find((option) => option.days === periodDays)?.label ??
+    "30 Hari Terakhir";
 
   // Modal konfirmasi Takeover baris sesi
   const [takeoverTarget, setTakeoverTarget] =
     useState<BrandNegotiationSession | null>(null);
+  const [takeoverSubmitting, setTakeoverSubmitting] = useState(false);
+  const [takeoverError, setTakeoverError] = useState("");
 
   useEffect(() => {
     function handleEsc(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (takeoverTarget) {
-        setTakeoverTarget(null);
+        if (!takeoverSubmitting) {
+          setTakeoverTarget(null);
+          setTakeoverError("");
+        }
       } else if (inviteOpen) {
-        setInviteOpen(false);
+        if (!inviteSubmitting) {
+          setInviteOpen(false);
+        }
       }
     }
     window.addEventListener("keydown", handleEsc);
     return () => window.removeEventListener("keydown", handleEsc);
-  }, [inviteOpen, takeoverTarget]);
-
-  // Redirect invalid / placeholder campaign ids to /dashboard so empty state can render
-  useEffect(() => {
-    if (isInvalidCampaign) {
-      router.replace("/dashboard");
-    }
-  }, [isInvalidCampaign, router]);
+  }, [inviteOpen, inviteSubmitting, takeoverTarget, takeoverSubmitting]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^@/, '');
   const filteredSessions = sessions.filter((item) => {
@@ -144,31 +156,68 @@ export default function BrandCampaignOverviewPage() {
 
   async function handleGenerateMagicLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inviteSubmitting) return;
+
     const cleaned = inviteHandle.trim();
     if (!cleaned) {
       setInviteError("Masukkan handle kreator terlebih dahulu.");
       return;
     }
+    if (!CREATOR_HANDLE_PATTERN.test(cleaned)) {
+      setInviteError(
+        "Format handle kreator tidak valid. Gunakan huruf, angka, titik, atau garis bawah (2–30 karakter)."
+      );
+      return;
+    }
+
+    const askValue = inviteInitialAsk.trim() === "" ? 0 : Number(inviteInitialAsk);
+    if (!Number.isFinite(askValue) || askValue < 0) {
+      setInviteError("Penawaran awal harus berupa angka 0 atau lebih.");
+      return;
+    }
+
     setInviteError("");
     setInviteCopied(false);
-    
+    setGeneratedLink(null);
+    setInviteSubmitting(true);
+
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns/${campaignId}/negotiations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ creatorHandle: cleaned }),
-        credentials: "include"
-      });
-      
-      if (!res.ok) {
-        setInviteError("Gagal membuat link negosiasi");
+      const res = await apiFetch(
+        `/api/campaigns/${encodeURIComponent(campaignId)}/negotiations`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            creatorHandle: cleaned,
+            initialAsk: Math.round(askValue),
+            deliverables: inviteDeliverable ? [inviteDeliverable] : [],
+            brief: inviteBrief.trim() || undefined,
+          }),
+        }
+      );
+
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        setInviteError("Sesi Anda telah berakhir. Silakan masuk kembali.");
         return;
       }
-      
-      const data = await res.json();
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setInviteError(data?.error || "Gagal membuat link negosiasi");
+        return;
+      }
+      if (!data?.token) {
+        setInviteError("Respons server tidak valid. Coba lagi.");
+        return;
+      }
+
       setGeneratedLink(`/negotiate/${data.token}`);
+      refreshCampaign();
     } catch {
-      setInviteError("Koneksi gagal");
+      setInviteError("Koneksi gagal. Coba lagi.");
+    } finally {
+      setInviteSubmitting(false);
     }
   }
 
@@ -184,18 +233,47 @@ export default function BrandCampaignOverviewPage() {
     }
   }
 
-  function confirmTakeover() {
-    if (!takeoverTarget) return;
-    takeoverSessionById(takeoverTarget.id);
+  async function confirmTakeover() {
+    if (!takeoverTarget || takeoverSubmitting) return;
+    setTakeoverError("");
+    setTakeoverSubmitting(true);
+    const result = await takeoverSessionById(takeoverTarget.id);
+    setTakeoverSubmitting(false);
+    if (!result.ok) {
+      setTakeoverError(result.error);
+      return;
+    }
     setTakeoverTarget(null);
   }
 
-  if (!campaignsLoaded || isInvalidCampaign) {
+  if (!campaignsLoaded || isPlaceholderCampaign) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white">
         <p className="text-[13px] text-[#526075]">
-          {isInvalidCampaign ? "Mengalihkan ke dashboard..." : "Memuat kampanye..."}
+          {isPlaceholderCampaign ? "Mengalihkan ke dashboard..." : "Memuat kampanye..."}
         </p>
+      </div>
+    );
+  }
+
+  if (campaignNotFound) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white px-6">
+        <div className="max-w-md w-full text-center space-y-4">
+          <h1 className="text-[20px] font-semibold text-[#111827]">
+            Kampanye tidak ditemukan
+          </h1>
+          <p className="text-[13px] text-[#526075]">
+            Kampanye dengan ID tersebut tidak tersedia atau bukan milik akun
+            Anda.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Kembali ke Dashboard
+          </Link>
+        </div>
       </div>
     );
   }
@@ -219,19 +297,21 @@ export default function BrandCampaignOverviewPage() {
           </label>
           <select
             id="brand-period-select"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="h-[40px] rounded-[10px] border border-[#E2E8F0] bg-white px-3 text-[13px] font-medium text-[#374151] focus:border-[#6D28D9] focus:outline-none"
+            value={String(periodDays)}
+            onChange={(e) => setPeriodDays(Number(e.target.value))}
+            className="h-[44px] rounded-[10px] border border-[#E2E8F0] bg-white px-3 text-[13px] font-medium text-[#374151] focus:border-[#6D28D9] focus:outline-none"
           >
-            <option value="7 Hari Terakhir">7 Hari Terakhir</option>
-            <option value="30 Hari Terakhir">30 Hari Terakhir</option>
-            <option value="90 Hari Terakhir">90 Hari Terakhir</option>
+            {PERIOD_OPTIONS.map((option) => (
+              <option key={option.days} value={option.days}>
+                {option.label}
+              </option>
+            ))}
           </select>
 
           <button
             type="button"
             onClick={openInviteModal}
-            className="inline-flex items-center gap-1.5 h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] active:bg-[#4C1D95] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] active:bg-[#4C1D95] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] transition-colors"
           >
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             <span>Undang Kreator</span>
@@ -281,7 +361,7 @@ export default function BrandCampaignOverviewPage() {
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5">
               Tambahan non-tunai yang dipakai untuk menjaga biaya tunai tetap
-              aman ({period.toLowerCase()}).
+              aman ({periodLabel.toLowerCase()}).
             </p>
           </div>
 
@@ -322,7 +402,7 @@ export default function BrandCampaignOverviewPage() {
                   <span className="text-[#526075]">Atur benefit & batas tawar</span>
                   <Link
                     href={`/dashboard/campaigns/${campaignId}/agent-brain`}
-                    className="font-semibold text-[#5B21B6] hover:underline whitespace-nowrap"
+                    className="inline-flex items-center min-h-[44px] font-semibold text-[#5B21B6] hover:underline whitespace-nowrap"
                   >
                     Atur Negosiasi
                   </Link>
@@ -342,7 +422,7 @@ export default function BrandCampaignOverviewPage() {
               </p>
               <Link
                 href={`/dashboard/campaigns/${campaignId}/agent-brain`}
-                className="text-[12px] font-semibold text-[#5B21B6] hover:underline"
+                className="inline-flex items-center min-h-[44px] text-[12px] font-semibold text-[#5B21B6] hover:underline"
               >
                 Atur Aturan Trade-Off
               </Link>
@@ -364,7 +444,7 @@ export default function BrandCampaignOverviewPage() {
           </div>
           <Link
             href={`/dashboard/campaigns/${campaignId}/hitl`}
-            className="text-[12px] font-semibold text-[#5B21B6] hover:underline shrink-0"
+            className="inline-flex items-center min-h-[44px] text-[12px] font-semibold text-[#5B21B6] hover:underline shrink-0"
           >
             Tinjau Antrean
           </Link>
@@ -454,7 +534,8 @@ export default function BrandCampaignOverviewPage() {
               ) : (
                 filteredSessions.map((row) => {
                   const canTakeover =
-                    row.status !== "ESCALATED" && row.status !== "AGREED";
+                    row.status === "NEGOTIATING" ||
+                    row.status === "PENDING_APPROVAL";
 
                   return (
                     <tr
@@ -488,21 +569,30 @@ export default function BrandCampaignOverviewPage() {
                         <div className="inline-flex items-center gap-3.5">
                           <Link
                             href={`/dashboard/campaigns/${campaignId}/hitl`}
-                            className="text-[12px] font-semibold text-[#5B21B6] hover:underline"
+                            className="inline-flex items-center min-h-[44px] px-1 text-[12px] font-semibold text-[#5B21B6] hover:underline"
                           >
                             Tinjau
                           </Link>
                           {canTakeover ? (
                             <button
                               type="button"
-                              onClick={() => setTakeoverTarget(row)}
-                              className="text-[12px] font-medium text-[#526075] hover:text-[#111827] transition-colors"
+                              onClick={() => {
+                                setTakeoverError("");
+                                setTakeoverTarget(row);
+                              }}
+                              className="inline-flex items-center min-h-[44px] px-1 text-[12px] font-medium text-[#526075] hover:text-[#111827] transition-colors"
                             >
                               Ambil Alih
                             </button>
                           ) : (
                             <span className="text-[12px] text-[#64748B]">
-                              {row.status === "AGREED" ? "Selesai" : "Ditangani"}
+                              {row.status === "AGREED"
+                                ? "Selesai"
+                                : row.status === "INVITED"
+                                  ? "Menunggu Kreator"
+                                  : row.status === "REJECTED"
+                                    ? "Ditolak"
+                                    : "Ditangani"}
                             </span>
                           )}
                         </div>
@@ -523,11 +613,13 @@ export default function BrandCampaignOverviewPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="invite-kreator-title"
-          onClick={() => setInviteOpen(false)}
+          onClick={() => {
+            if (!inviteSubmitting) setInviteOpen(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-5"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -544,9 +636,10 @@ export default function BrandCampaignOverviewPage() {
               </div>
               <button
                 type="button"
+                disabled={inviteSubmitting}
                 onClick={() => setInviteOpen(false)}
                 aria-label="Tutup modal buat tautan"
-                className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6]"
+                className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -564,12 +657,13 @@ export default function BrandCampaignOverviewPage() {
                   id="invite-handle-input"
                   type="text"
                   value={inviteHandle}
+                  disabled={inviteSubmitting}
                   onChange={(e) => {
                     setInviteHandle(e.target.value);
                     if (inviteError) setInviteError("");
                   }}
                   placeholder="@kreator"
-                  className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none"
+                  className="w-full h-11 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none disabled:opacity-60"
                 />
                 {inviteError ? (
                   <p role="alert" className="text-[12px] text-[#BE123C]">
@@ -588,8 +682,9 @@ export default function BrandCampaignOverviewPage() {
                 <select
                   id="invite-deliverable-select"
                   value={inviteDeliverable}
+                  disabled={inviteSubmitting}
                   onChange={(e) => setInviteDeliverable(e.target.value)}
-                  className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none"
+                  className="w-full h-11 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none disabled:opacity-60"
                 >
                   {DELIVERABLE_PRESETS.map((preset) => (
                     <option key={preset} value={preset}>
@@ -597,6 +692,29 @@ export default function BrandCampaignOverviewPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="invite-initial-ask-input"
+                  className="block text-[12px] font-medium text-[#374151]"
+                >
+                  Penawaran Awal Kreator (Rp)
+                </label>
+                <input
+                  id="invite-initial-ask-input"
+                  type="number"
+                  min={0}
+                  step={100000}
+                  value={inviteInitialAsk}
+                  disabled={inviteSubmitting}
+                  onChange={(e) => {
+                    setInviteInitialAsk(e.target.value);
+                    if (inviteError) setInviteError("");
+                  }}
+                  placeholder="0"
+                  className="w-full h-11 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] tabular-nums placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none disabled:opacity-60"
+                />
               </div>
 
               <div className="space-y-1.5">
@@ -610,8 +728,9 @@ export default function BrandCampaignOverviewPage() {
                   id="invite-brief-input"
                   rows={2}
                   value={inviteBrief}
+                  disabled={inviteSubmitting}
                   onChange={(e) => setInviteBrief(e.target.value)}
-                  className="w-full rounded-[10px] border border-[#CBD5E1] bg-white px-3 py-2 text-[13px] text-[#111827] placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none resize-none"
+                  className="w-full rounded-[10px] border border-[#CBD5E1] bg-white px-3 py-2 text-[13px] text-[#111827] placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none resize-none disabled:opacity-60"
                 />
               </div>
 
@@ -630,7 +749,7 @@ export default function BrandCampaignOverviewPage() {
                     <button
                       type="button"
                       onClick={handleCopyMagicLink}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[12.5px] font-semibold text-[#111827] hover:bg-[#F8FAFC]"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[12.5px] font-semibold text-[#111827] hover:bg-[#F8FAFC]"
                     >
                       {inviteCopied ? (
                         <Check className="w-3.5 h-3.5 text-[#047857]" aria-hidden="true" />
@@ -644,7 +763,7 @@ export default function BrandCampaignOverviewPage() {
                       href={generatedLink}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6]"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6]"
                     >
                       <span>Buka Pratinjau</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -655,16 +774,18 @@ export default function BrandCampaignOverviewPage() {
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
+                    disabled={inviteSubmitting}
                     onClick={() => setInviteOpen(false)}
-                    className="min-h-[40px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
+                    className="min-h-[44px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
+                    disabled={inviteSubmitting}
+                    className="min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    Buat Tautan
+                    {inviteSubmitting ? "Membuat Tautan..." : "Buat Tautan"}
                   </button>
                 </div>
               )}
@@ -680,11 +801,16 @@ export default function BrandCampaignOverviewPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="takeover-confirm-title"
-          onClick={() => setTakeoverTarget(null)}
+          onClick={() => {
+            if (!takeoverSubmitting) {
+              setTakeoverTarget(null);
+              setTakeoverError("");
+            }
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
           >
             <div>
               <h2
@@ -701,22 +827,32 @@ export default function BrandCampaignOverviewPage() {
                 akan dijeda dan status dipindahkan ke{" "}
                 <span className="font-semibold text-[#BE123C]">ESCALATED</span>.
               </p>
+              {takeoverError ? (
+                <p role="alert" className="text-[12.5px] text-[#BE123C] mt-3">
+                  {takeoverError}
+                </p>
+              ) : null}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setTakeoverTarget(null)}
-                className="min-h-[40px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
+                disabled={takeoverSubmitting}
+                onClick={() => {
+                  setTakeoverTarget(null);
+                  setTakeoverError("");
+                }}
+                className="min-h-[40px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={takeoverSubmitting}
                 onClick={confirmTakeover}
-                className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
+                className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Ya, Ambil Alih
+                {takeoverSubmitting ? "Mengambil Alih..." : "Ya, Ambil Alih"}
               </button>
             </div>
           </div>

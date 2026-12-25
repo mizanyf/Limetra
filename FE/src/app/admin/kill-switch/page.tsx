@@ -274,7 +274,7 @@ export default function AdminKillSwitchPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <h2
@@ -289,7 +289,7 @@ export default function AdminKillSwitchPage() {
                 type="button"
                 onClick={() => setConfirmOpen(false)}
                 aria-label="Tutup konfirmasi"
-                className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827]"
+                className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827]"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -305,14 +305,14 @@ export default function AdminKillSwitchPage() {
               <button
                 type="button"
                 onClick={() => setConfirmOpen(false)}
-                className="min-h-[40px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
+                className="min-h-[44px] rounded-[10px] border border-[#E2E8F0] px-3.5 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleConfirmToggle}
-                className={`min-h-[40px] rounded-[10px] px-4 text-[13px] font-semibold text-white transition-colors ${
+                className={`min-h-[44px] rounded-[10px] px-4 text-[13px] font-semibold text-white transition-colors ${
                   globalKillSwitchOn
                     ? "bg-[#047857] hover:bg-[#065F46]"
                     : "bg-[#BE123C] hover:bg-[#9F1239]"

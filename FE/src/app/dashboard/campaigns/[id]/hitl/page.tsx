@@ -19,6 +19,10 @@ export default function BrandHitlQueuePage() {
 
   const [filter, setFilter] = useState<QueueFilter>("PENDING_APPROVAL");
   const [selectedId, setSelectedId] = useState<string>(hitlQueue[0]?.id ?? "");
+  const [actionError, setActionError] = useState<string>("");
+  const [pendingAction, setPendingAction] = useState<
+    "approve" | "revision" | "takeover" | null
+  >(null);
 
   const counts = {
     PENDING_APPROVAL: hitlQueue.filter((i) => i.status === "PENDING_APPROVAL")
@@ -41,6 +45,22 @@ export default function BrandHitlQueuePage() {
     filteredItems.find((item) => item.id === selectedId) ??
     filteredItems[0] ??
     null;
+
+  async function runAction(
+    action: "approve" | "revision" | "takeover",
+    handler: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
+  ) {
+    if (!activeItem || activeItem.status !== "PENDING_APPROVAL" || pendingAction) {
+      return;
+    }
+    setActionError("");
+    setPendingAction(action);
+    const result = await handler(activeItem.id);
+    setPendingAction(null);
+    if (!result.ok) {
+      setActionError(result.error);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -81,7 +101,10 @@ export default function BrandHitlQueuePage() {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setFilter(tab.id)}
+                  onClick={() => {
+                    setFilter(tab.id);
+                    setActionError("");
+                  }}
                   className={`min-h-[44px] py-3 text-[12px] border-b-2 tabular-nums transition-colors whitespace-nowrap ${
                     active
                       ? "border-[#6D28D9] text-[#111827] font-semibold"
@@ -106,7 +129,10 @@ export default function BrandHitlQueuePage() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => {
+                      setSelectedId(item.id);
+                      setActionError("");
+                    }}
                     className={`w-full text-left px-4 py-4 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#6D28D9] ${
                       isSelected
                         ? "bg-[#FAF9FF] border-l-[3px] border-l-[#6D28D9]"
@@ -223,10 +249,16 @@ export default function BrandHitlQueuePage() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[12px] text-[#526075]">Views / ER</dt>
+                  <dt className="text-[12px] text-[#526075]">
+                    Avg Engagement Publik
+                  </dt>
                   <dd className="text-[15px] font-semibold text-[#111827] tabular-nums mt-1">
-                    {formatNumberId(activeItem.estimatedViews)} /{" "}
-                    {activeItem.engagementRate.toString().replace(".", ",")}%
+                    {activeItem.estimatedViews > 0
+                      ? formatNumberId(activeItem.estimatedViews)
+                      : "—"}
+                    {activeItem.engagementRate !== null
+                      ? ` / ER ${activeItem.engagementRate.toString().replace(".", ",")}%`
+                      : ""}
                   </dd>
                 </div>
               </dl>
@@ -260,35 +292,62 @@ export default function BrandHitlQueuePage() {
                 </div>
               </div>
 
+              {actionError ? (
+                <p
+                  role="alert"
+                  className="rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12.5px] text-[#BE123C]"
+                >
+                  {actionError}
+                </p>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
-                  disabled={activeItem.status === "AGREED" || activeItem.status === "ESCALATED"}
-                  onClick={() => takeoverHitlSession(activeItem.id)}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 transition-colors"
+                  disabled={
+                    activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
+                  }
+                  onClick={() =>
+                    runAction("takeover", takeoverHitlSession)
+                  }
+                  className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                 >
                   <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Ambil Alih Chat</span>
+                  <span>
+                    {pendingAction === "takeover" ? "Mengambil Alih..." : "Ambil Alih Chat"}
+                  </span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    disabled={activeItem.status === "AGREED"}
-                    onClick={() => requestHitlRevision(activeItem.id)}
-                    className="min-h-[40px] rounded-[10px] border border-[#CBD5E1] bg-white px-4 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-45 transition-colors"
+                    disabled={
+                      activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
+                    }
+                    onClick={() =>
+                      runAction("revision", requestHitlRevision)
+                    }
+                    className="min-h-[40px] rounded-[10px] border border-[#CBD5E1] bg-white px-4 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                   >
-                    Minta Revisi
+                    {pendingAction === "revision" ? "Memproses..." : "Minta Revisi"}
                   </button>
                   <button
                     type="button"
-                    disabled={activeItem.status === "AGREED"}
-                    onClick={() => approveHitlDeal(activeItem.id)}
-                    className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] disabled:bg-[#CBD5E1] disabled:text-[#475569] transition-colors"
+                    disabled={
+                      activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
+                    }
+                    onClick={() =>
+                      runAction("approve", approveHitlDeal)
+                    }
+                    className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] disabled:bg-[#CBD5E1] disabled:text-[#475569] disabled:cursor-not-allowed transition-colors"
                   >
-                    {activeItem.status === "AGREED"
-                      ? "Sudah Disetujui"
-                      : "Setujui Deal & Terbitkan Kontrak"}
+                    {pendingAction === "approve"
+                      ? "Memproses..."
+                      : activeItem.status === "AGREED"
+                        ? "Sudah Disetujui"
+                        : activeItem.status === "PENDING_APPROVAL"
+                          ? "Setujui Deal & Terbitkan Kontrak"
+                          : "Tidak Tersedia untuk Status Ini"}
                   </button>
                 </div>
               </div>

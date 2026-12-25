@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 import {
   BRAND_AGENT_BRAIN_DEFAULTS,
   BRAND_TRADEOFF_RULES,
@@ -50,6 +50,18 @@ interface CreateCampaignInput {
   targetCpe: number;
 }
 
+export type HitlActionResult = { ok: true } | { ok: false; error: string };
+
+interface BrainSnapshot {
+  secretCeilingIdr: number;
+  targetMaxCpeIdr: number;
+  escalationThresholdPct: number;
+  manualTakeoverActive: boolean;
+  maxRounds: number;
+  allowNonCashTradeOff: boolean;
+  tradeOffRules: BrandTradeOffRule[];
+}
+
 interface BrandPortalContextValue {
   campaignId: string;
   campaigns: CampaignSummary[];
@@ -64,11 +76,15 @@ interface BrandPortalContextValue {
   pendingHitlCount: number;
   kpis: CampaignKpis | null;
   cpeTrend: CpeTrendPoint[];
+  periodDays: number;
+  setPeriodDays: (days: number) => void;
+  refreshCampaign: () => void;
+  campaignNotFound: boolean;
   isLoading: boolean;
-  approveHitlDeal: (id: string) => void;
-  requestHitlRevision: (id: string) => void;
-  takeoverHitlSession: (id: string) => void;
-  takeoverSessionById: (sessionId: string) => void;
+  approveHitlDeal: (id: string) => Promise<HitlActionResult>;
+  requestHitlRevision: (id: string) => Promise<HitlActionResult>;
+  takeoverHitlSession: (id: string) => Promise<HitlActionResult>;
+  takeoverSessionById: (sessionId: string) => Promise<HitlActionResult>;
   secretCeilingIdr: number;
   setSecretCeilingIdr: (val: number) => void;
   targetMaxCpeIdr: number;
@@ -79,10 +95,42 @@ interface BrandPortalContextValue {
   setManualTakeoverActive: (val: boolean) => void;
   tradeOffRules: BrandTradeOffRule[];
   toggleTradeOffRule: (id: string) => void;
+  saveAgentBrain: () => Promise<HitlActionResult>;
+  savingAgentBrain: boolean;
   apiSynced: boolean;
+  error: string | null;
+  retry: () => void;
 }
 
 const BrandPortalContext = createContext<BrandPortalContextValue | null>(null);
+
+function mapTradeOffRules(rules: unknown): BrandTradeOffRule[] {
+  if (!Array.isArray(rules)) return [];
+  return rules
+    .filter(
+      (rule): rule is Record<string, unknown> =>
+        Boolean(rule) && typeof rule === "object"
+    )
+    .map((rule) => {
+      const cashAdjustment =
+        typeof rule.cashAdjustment === "number"
+          ? rule.cashAdjustment
+          : undefined;
+      return {
+        id: String(rule.id ?? ""),
+        name: String(rule.label ?? rule.name ?? ""),
+        weightLabel:
+          typeof cashAdjustment === "number"
+            ? cashAdjustment === 0
+              ? "Non-tunai"
+              : `Penyesuaian ${cashAdjustment}`
+            : "Non-tunai",
+        description: String(rule.description ?? ""),
+        enabled: rule.enabled !== false,
+        ...(cashAdjustment !== undefined ? { cashAdjustment } : {}),
+      };
+    });
+}
 
 export function BrandPortalProvider({
   campaignId,
@@ -100,6 +148,8 @@ export function BrandPortalProvider({
   const [hitlQueue, setHitlQueue] = useState<BrandHitlQueueItem[]>([]);
   const [kpis, setKpis] = useState<CampaignKpis | null>(null);
   const [cpeTrend, setCpeTrend] = useState<CpeTrendPoint[]>([]);
+  const [periodDays, setPeriodDays] = useState(30);
+  const [hydrateNotFound, setHydrateNotFound] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [secretCeilingIdr, setSecretCeilingIdr] = useState(
     BRAND_AGENT_BRAIN_DEFAULTS.secretCeilingIdr
@@ -113,10 +163,35 @@ export function BrandPortalProvider({
   const [manualTakeoverActive, setManualTakeoverActive] = useState(
     BRAND_AGENT_BRAIN_DEFAULTS.manualTakeoverActive
   );
+  const [maxRounds, setMaxRounds] = useState(5);
+  const [allowNonCashTradeOff, setAllowNonCashTradeOff] = useState(true);
   const [tradeOffRules, setTradeOffRules] = useState<BrandTradeOffRule[]>(
     BRAND_TRADEOFF_RULES
   );
+  const [savedBrain, setSavedBrain] = useState<BrainSnapshot>({
+    secretCeilingIdr: BRAND_AGENT_BRAIN_DEFAULTS.secretCeilingIdr,
+    targetMaxCpeIdr: BRAND_AGENT_BRAIN_DEFAULTS.targetMaxCpeIdr,
+    escalationThresholdPct:
+      BRAND_AGENT_BRAIN_DEFAULTS.escalationThresholdPct,
+    manualTakeoverActive: BRAND_AGENT_BRAIN_DEFAULTS.manualTakeoverActive,
+    maxRounds: 5,
+    allowNonCashTradeOff: true,
+    tradeOffRules: BRAND_TRADEOFF_RULES,
+  });
+  const [savingAgentBrain, setSavingAgentBrain] = useState(false);
   const [apiSynced, setApiSynced] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  function retry() {
+    setError(null);
+    setCampaignsLoaded(false);
+    setReloadKey((key) => key + 1);
+  }
+
+  function refreshCampaign() {
+    setReloadKey((key) => key + 1);
+  }
 
   // Sync live campaign list from BE
   useEffect(() => {
@@ -125,53 +200,68 @@ export function BrandPortalProvider({
       try {
         const res = await apiFetch("/api/campaigns");
         if (!active) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
+
         if (!res.ok) {
           setCampaigns([]);
           setCurrentCampaign(null);
+          setError("Tidak dapat terhubung ke server. Coba lagi.");
           setCampaignsLoaded(true);
           return;
         }
-        const data = await res.json();
-        if (!active) return;
-        if (Array.isArray(data.campaigns)) {
-          // Exclude legacy placeholder ids that must never be opened as campaigns
-          const campaignList = data.campaigns
-            .filter((c: { id: string }) => c.id !== "demo" && c.id !== "new")
-            .map((c: {
-              id: string;
-              title: string;
-              status: string;
-              platformScope?: string;
-              publishWindow?: string;
-              notifyHitl?: boolean;
-              notifyEscalation?: boolean;
-              autoPdfDraft?: boolean;
-            }) => ({
-              id: c.id,
-              title: c.title,
-              status: c.status,
-              platformScope: c.platformScope,
-              publishWindow: c.publishWindow,
-              notifyHitl: c.notifyHitl,
-              notifyEscalation: c.notifyEscalation,
-              autoPdfDraft: c.autoPdfDraft,
-            }));
-          setCampaigns(campaignList);
 
-          // Keep current campaign in sync with the validated list
-          const current =
-            campaignList.find((c: CampaignSummary) => c.id === campaignId) ?? null;
-          setCurrentCampaign(current);
-        } else {
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+
+        if (!data || !Array.isArray(data.campaigns)) {
           setCampaigns([]);
           setCurrentCampaign(null);
+          setError("Gagal memuat daftar kampanye.");
+          setCampaignsLoaded(true);
+          return;
         }
+
+        // Exclude legacy placeholder ids that must never be opened as campaigns
+        const campaignList = data.campaigns
+          .filter((c: { id: string }) => c.id !== "demo" && c.id !== "new")
+          .map((c: {
+            id: string;
+            title: string;
+            status: string;
+            platformScope?: string;
+            publishWindow?: string;
+            notifyHitl?: boolean;
+            notifyEscalation?: boolean;
+            autoPdfDraft?: boolean;
+          }) => ({
+            id: c.id,
+            title: c.title,
+            status: c.status,
+            platformScope: c.platformScope,
+            publishWindow: c.publishWindow,
+            notifyHitl: c.notifyHitl,
+            notifyEscalation: c.notifyEscalation,
+            autoPdfDraft: c.autoPdfDraft,
+          }));
+        setCampaigns(campaignList);
+
+        // Keep current campaign in sync with the validated list
+        const current =
+          campaignList.find((c: CampaignSummary) => c.id === campaignId) ?? null;
+        setCurrentCampaign(current);
+        setHydrateNotFound(false);
+        setError(null);
         setCampaignsLoaded(true);
       } catch {
         if (!active) return;
-        // On failure clear the list so the page falls back to the dashboard empty state
         setCampaigns([]);
         setCurrentCampaign(null);
+        setError("Tidak dapat terhubung ke server. Coba lagi.");
         setCampaignsLoaded(true);
       }
     }
@@ -179,7 +269,7 @@ export function BrandPortalProvider({
     return () => {
       active = false;
     };
-  }, [campaignId]);
+  }, [campaignId, reloadKey, router]);
 
   async function createCampaign(input: CreateCampaignInput) {
     try {
@@ -188,6 +278,11 @@ export function BrandPortalProvider({
         body: JSON.stringify(input),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        return { ok: false as const, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
+      }
       if (!res.ok || !data.campaign) {
         return { ok: false as const, error: data.error || "Gagal membuat kampanye baru." };
       }
@@ -199,7 +294,7 @@ export function BrandPortalProvider({
       setCampaigns((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
       return { ok: true as const, campaign: created };
     } catch {
-      return { ok: false as const, error: "Tidak dapat terhubung ke server." };
+      return { ok: false as const, error: "Tidak dapat terhubung ke server. Coba lagi." };
     }
   }
 
@@ -208,42 +303,48 @@ export function BrandPortalProvider({
       const res = await apiFetch(`/api/campaigns/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        return { ok: false as const, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         return { ok: false as const, error: data.error || "Gagal menghapus kampanye." };
       }
-      
+
       // Remove from local state
       setCampaigns((prev) => {
         const updated = prev.filter((c) => c.id !== id);
         return updated;
       });
-      
+
       // Determine next campaign
       const remaining = campaigns.filter((c) => c.id !== id);
       const nextCampaignId = remaining.length > 0 ? remaining[0].id : null;
-      
+
       return { ok: true as const, nextCampaignId };
     } catch {
-      return { ok: false as const, error: "Tidak dapat terhubung ke server." };
+      return { ok: false as const, error: "Tidak dapat terhubung ke server. Coba lagi." };
     }
   }
 
   const isPlaceholderCampaignId = campaignId === "demo" || campaignId === "new";
   const campaignExists = campaigns.some((c) => c.id === campaignId);
 
-  // Invalid / placeholder campaign ids must always fall back to /dashboard
+  // Legacy placeholder ids always fall back to /dashboard.
+  // Invalid / missing ids are shown as a dedicated "Kampanye tidak ditemukan" state instead.
   useEffect(() => {
     if (isPlaceholderCampaignId) {
       router.replace("/dashboard");
-      return;
     }
-    if (!campaignsLoaded) return;
-    if (campaigns.length === 0 || !campaignExists) {
-      router.replace("/dashboard");
-    }
-  }, [campaignExists, campaigns.length, campaignsLoaded, isPlaceholderCampaignId, router]);
+  }, [isPlaceholderCampaignId, router]);
+
+  const campaignNotFound =
+    campaignsLoaded &&
+    !error &&
+    !isPlaceholderCampaignId &&
+    (!campaignExists || hydrateNotFound);
 
   // Sync live campaign config & negotiations from BE when authenticated
   useEffect(() => {
@@ -270,22 +371,41 @@ export function BrandPortalProvider({
     // Create AbortController for race condition prevention
     const abortController = new AbortController();
     const signal = abortController.signal;
-    
+
+    setHydrateNotFound(false);
     setIsLoading(true);
 
     async function hydrate() {
       try {
         const campRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, { signal });
         if (signal.aborted) return;
-        
+
         if (!campRes.ok) {
-          console.warn(`Campaign ${campaignId} not found or access denied`);
+          if (campRes.status === 401) {
+            clearStoredToken();
+            router.replace("/masuk");
+            setSessions([]);
+            setHitlQueue([]);
+            setKpis(null);
+            setCpeTrend([]);
+            setIsLoading(false);
+            return;
+          }
+          if (campRes.status === 403 || campRes.status === 404) {
+            setHydrateNotFound(true);
+            setSessions([]);
+            setHitlQueue([]);
+            setKpis(null);
+            setCpeTrend([]);
+            setIsLoading(false);
+            return;
+          }
+          setError("Tidak dapat terhubung ke server. Coba lagi.");
           setSessions([]);
           setHitlQueue([]);
           setKpis(null);
           setCpeTrend([]);
           setIsLoading(false);
-          router.replace("/dashboard");
           return;
         }
 
@@ -306,7 +426,7 @@ export function BrandPortalProvider({
         }
 
         setApiSynced(true);
-        
+
         // Map negotiations to sessions - NO FALLBACK to mock data
         if (Array.isArray(data.negotiations) && data.negotiations.length > 0) {
           setSessions(
@@ -342,7 +462,10 @@ export function BrandPortalProvider({
         }
 
         // Fetch KPIs with abort signal
-        const kpiRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/kpis`, { signal });
+        const kpiRes = await apiFetch(
+          `/api/campaigns/${encodeURIComponent(campaignId)}/kpis?days=${periodDays}`,
+          { signal }
+        );
         if (!signal.aborted && kpiRes.ok) {
           const kpiData = await kpiRes.json();
           if (!signal.aborted) {
@@ -353,7 +476,10 @@ export function BrandPortalProvider({
         }
 
         // Fetch CPE Trend with abort signal
-        const trendRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/cpe-trend`, { signal });
+        const trendRes = await apiFetch(
+          `/api/campaigns/${encodeURIComponent(campaignId)}/cpe-trend?days=${periodDays}`,
+          { signal }
+        );
         if (!signal.aborted && trendRes.ok) {
           const trendData = await trendRes.json();
           if (!signal.aborted) {
@@ -364,76 +490,111 @@ export function BrandPortalProvider({
         }
 
         const brainRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/agent-brain`, { signal });
-        if (signal.aborted || !brainRes.ok) {
-          if (!signal.aborted) setIsLoading(false);
+        if (signal.aborted) return;
+        if (!brainRes.ok) {
+          if (brainRes.status === 401) {
+            clearStoredToken();
+            router.replace("/masuk");
+          } else {
+            setError("Tidak dapat terhubung ke server. Coba lagi.");
+          }
+          setIsLoading(false);
           return;
         }
         const brain = await brainRes.json();
         if (signal.aborted) return;
-        
-        if (typeof brain.secretCeiling === "number") {
-          setSecretCeilingIdr(brain.secretCeiling);
-        }
-        if (typeof brain.targetCpe === "number") {
-          setTargetMaxCpeIdr(brain.targetCpe);
-        }
-        if (typeof brain.autoEscalateAbovePercent === "number") {
-          setEscalationThresholdPct(brain.autoEscalateAbovePercent);
-        }
-        if (Array.isArray(brain.tradeOffRules)) {
-          setTradeOffRules(brain.tradeOffRules.map((r: any) => ({
-            id: r.id,
-            name: r.label,
-            weightLabel: r.label,
-            description: r.description || "",
-            enabled: r.enabled !== false,
-          })));
-        }
+
+        const nextCeiling =
+          typeof brain.secretCeiling === "number"
+            ? brain.secretCeiling
+            : secretCeilingIdr;
+        const nextTarget =
+          typeof brain.targetCpe === "number"
+            ? brain.targetCpe
+            : targetMaxCpeIdr;
+        const nextEscalation =
+          typeof brain.autoEscalateAbovePercent === "number"
+            ? brain.autoEscalateAbovePercent
+            : BRAND_AGENT_BRAIN_DEFAULTS.escalationThresholdPct;
+        const nextManual = Boolean(brain.manualTakeoverActive);
+        const nextMaxRounds =
+          typeof brain.maxRounds === "number" ? brain.maxRounds : 5;
+        const nextAllowNonCash =
+          typeof brain.allowNonCashTradeOff === "boolean"
+            ? brain.allowNonCashTradeOff
+            : true;
+        const nextRules = Array.isArray(brain.tradeOffRules)
+          ? mapTradeOffRules(brain.tradeOffRules)
+          : BRAND_TRADEOFF_RULES;
+
+        setSecretCeilingIdr(nextCeiling);
+        setTargetMaxCpeIdr(nextTarget);
+        setEscalationThresholdPct(nextEscalation);
+        setManualTakeoverActive(nextManual);
+        setMaxRounds(nextMaxRounds);
+        setAllowNonCashTradeOff(nextAllowNonCash);
+        setTradeOffRules(nextRules);
+        setSavedBrain({
+          secretCeilingIdr: nextCeiling,
+          targetMaxCpeIdr: nextTarget,
+          escalationThresholdPct: nextEscalation,
+          manualTakeoverActive: nextManual,
+          maxRounds: nextMaxRounds,
+          allowNonCashTradeOff: nextAllowNonCash,
+          tradeOffRules: nextRules,
+        });
 
         const hitlRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/hitl-queue`, { signal });
         if (signal.aborted) return;
-        
+
         if (!hitlRes.ok) {
+          if (hitlRes.status === 401) {
+            clearStoredToken();
+            router.replace("/masuk");
+          }
           setHitlQueue([]);
           setIsLoading(false);
           return;
         }
         const hitlData = await hitlRes.json();
         if (signal.aborted) return;
-        
+
         // Map HITL queue - NO FALLBACK to mock data
         if (Array.isArray(hitlData.items) && hitlData.items.length > 0) {
-          setHitlQueue(hitlData.items.map((item: any) => ({
-            id: item.negotiationId,
-            sessionName: `Sesi ${item.creatorHandle}`,
-            creatorHandle: item.creatorHandle,
-            status: item.status,
-            initialOfferIdr: item.creatorAskedAmount,
-            finalOfferIdr: item.proposedAmount,
-            projectedCpeIdr: item.estimatedCpe,
-            estimatedViews: item.publicAvgEngagement || 25000,
-            engagementRate: 5.5,
-            tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
-            preLlmClean: true,
-            ceilingSafe: item.withinBudgetFence,
-            cpeValid: item.withinBudgetFence,
-            recentExcerpts: [],
-          })));
+          setHitlQueue(hitlData.items.map((item: any) => {
+            const views = Number(item.publicAvgEngagement);
+            return {
+              id: item.negotiationId,
+              sessionName: `Sesi ${item.creatorHandle}`,
+              creatorHandle: item.creatorHandle,
+              status: item.status,
+              initialOfferIdr: item.creatorAskedAmount,
+              finalOfferIdr: item.proposedAmount,
+              projectedCpeIdr: item.estimatedCpe,
+              estimatedViews: Number.isFinite(views) && views > 0 ? views : 0,
+              engagementRate: null,
+              tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
+              preLlmClean: true,
+              ceilingSafe: item.withinBudgetFence,
+              cpeValid: item.withinBudgetFence,
+              recentExcerpts: [],
+            };
+          }));
         } else {
           setHitlQueue([]);
         }
-        
+
         if (!signal.aborted) {
           setIsLoading(false);
         }
       } catch (err: any) {
         if (err.name === 'AbortError' || signal.aborted) {
-          console.log('Campaign fetch aborted (race condition prevented)');
           return;
         }
         console.error('Campaign hydration error:', err);
-        // On error, clear to empty states instead of keeping mock data
+        // On connection error show retryable error state; never clear session
         if (!signal.aborted) {
+          setError("Tidak dapat terhubung ke server. Coba lagi.");
           setSessions([]);
           setHitlQueue([]);
           setKpis(null);
@@ -442,74 +603,121 @@ export function BrandPortalProvider({
         }
       }
     }
-    
+
     hydrate();
-    
+
     return () => {
       abortController.abort();
     };
-  }, [campaignExists, campaignId, campaigns.length, campaignsLoaded, isPlaceholderCampaignId, router]);
+  }, [
+    campaignExists,
+    campaignId,
+    campaigns.length,
+    campaignsLoaded,
+    isPlaceholderCampaignId,
+    periodDays,
+    reloadKey,
+    router,
+  ]);
 
   const pendingHitlCount = hitlQueue.filter(
     (item) => item.status === "PENDING_APPROVAL"
   ).length;
 
-  function syncSessionStatus(
-    sessionName: string,
-    nextStatus: BrandNegotiationSession["status"]
-  ) {
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.sessionName === sessionName ? { ...s, status: nextStatus } : s
+  async function postNegotiationAction(
+    id: string,
+    action: "approve" | "reject" | "escalate",
+    body: Record<string, unknown>
+  ): Promise<HitlActionResult> {
+    try {
+      const res = await apiFetch(
+        `/api/negotiations/${encodeURIComponent(id)}/${action}`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        return { ok: false, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          error:
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Permintaan gagal diproses.",
+        };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Tidak dapat terhubung ke server. Coba lagi." };
+    }
+  }
+
+  async function approveHitlDeal(id: string): Promise<HitlActionResult> {
+    const result = await postNegotiationAction(id, "approve", {
+      note: "Disetujui manual melalui Antrean Persetujuan.",
+    });
+    if (!result.ok) return result;
+
+    setHitlQueue((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "AGREED" } : item
       )
     );
-  }
-
-  function approveHitlDeal(id: string) {
-    setHitlQueue((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        syncSessionStatus(item.sessionName, "AGREED");
-        return { ...item, status: "AGREED" };
-      })
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === id ? { ...session, status: "AGREED" } : session
+      )
     );
-    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/approve`, {
-      method: "POST",
-      body: JSON.stringify({ note: "Disetujui manual melalui Antrean Persetujuan." }),
-    }).catch(() => {});
+    return { ok: true };
   }
 
-  function requestHitlRevision(id: string) {
+  async function requestHitlRevision(id: string): Promise<HitlActionResult> {
+    const result = await postNegotiationAction(id, "reject", {
+      reason: "Perlu revisi penawaran.",
+      reopen: true,
+    });
+    if (!result.ok) return result;
+
     setHitlQueue((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        syncSessionStatus(item.sessionName, "NEGOTIATING");
-        return { ...item, status: "NEGOTIATING" };
-      })
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "NEGOTIATING" } : item
+      )
     );
-    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/reject`, {
-      method: "POST",
-      body: JSON.stringify({ reason: "Perlu revisi penawaran.", reopen: true }),
-    }).catch(() => {});
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === id ? { ...session, status: "NEGOTIATING" } : session
+      )
+    );
+    return { ok: true };
   }
 
-  function takeoverHitlSession(id: string) {
+  async function takeoverHitlSession(id: string): Promise<HitlActionResult> {
+    const result = await postNegotiationAction(id, "escalate", {});
+    if (!result.ok) return result;
+
     setHitlQueue((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        syncSessionStatus(item.sessionName, "ESCALATED");
-        return { ...item, status: "ESCALATED" };
-      })
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "ESCALATED" } : item
+      )
     );
-    apiFetch(`/api/negotiations/${encodeURIComponent(id)}/escalate`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }).catch(() => {});
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === id ? { ...session, status: "ESCALATED" } : session
+      )
+    );
+    return { ok: true };
   }
 
-  function takeoverSessionById(sessionId: string) {
-    const target = sessions.find((s) => s.id === sessionId);
-    if (!target) return;
+  async function takeoverSessionById(sessionId: string): Promise<HitlActionResult> {
+    const result = await postNegotiationAction(sessionId, "escalate", {});
+    if (!result.ok) return result;
+
     setSessions((prev) =>
       prev.map((s) =>
         s.id === sessionId
@@ -519,35 +727,145 @@ export function BrandPortalProvider({
     );
     setHitlQueue((prev) =>
       prev.map((item) =>
-        item.sessionName === target.sessionName
-          ? { ...item, status: "ESCALATED" }
-          : item
+        item.id === sessionId ? { ...item, status: "ESCALATED" } : item
       )
     );
-    apiFetch(`/api/negotiations/${encodeURIComponent(sessionId)}/escalate`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }).catch(() => {});
+    return { ok: true };
   }
 
   function toggleTradeOffRule(id: string) {
-    setTradeOffRules((prev) => {
-      const next = prev.map((r) =>
-        r.id === id ? { ...r, enabled: !r.enabled } : r
+    // Draft-only update: persistence happens explicitly via saveAgentBrain()
+    setTradeOffRules((prev) =>
+      prev.map((rule) =>
+        rule.id === id ? { ...rule, enabled: !rule.enabled } : rule
+      )
+    );
+  }
+
+  async function saveAgentBrain(): Promise<HitlActionResult> {
+    if (isPlaceholderCampaignId) {
+      return { ok: false, error: "Kampanye belum tersedia." };
+    }
+
+    const ceiling = Math.round(secretCeilingIdr);
+    const target = Math.round(targetMaxCpeIdr);
+    const escalate = Math.round(escalationThresholdPct);
+
+    if (!Number.isFinite(ceiling) || ceiling <= 0) {
+      return { ok: false, error: "Batas maksimal anggaran harus lebih dari 0." };
+    }
+    if (!Number.isFinite(target) || target <= 0) {
+      return { ok: false, error: "Target CPE harus lebih dari 0." };
+    }
+    if (!Number.isFinite(escalate) || escalate < 100 || escalate > 300) {
+      return {
+        ok: false,
+        error: "Ambang eskalasi otomatis harus berada pada rentang 100%–300%.",
+      };
+    }
+
+    const rulesPayload = tradeOffRules.map((rule) => ({
+      id: rule.id,
+      label: rule.name,
+      description: rule.description,
+      ...(typeof rule.cashAdjustment === "number"
+        ? { cashAdjustment: rule.cashAdjustment }
+        : {}),
+      enabled: rule.enabled,
+    }));
+
+    const rollbackToSaved = () => {
+      setSecretCeilingIdr(savedBrain.secretCeilingIdr);
+      setTargetMaxCpeIdr(savedBrain.targetMaxCpeIdr);
+      setEscalationThresholdPct(savedBrain.escalationThresholdPct);
+      setManualTakeoverActive(savedBrain.manualTakeoverActive);
+      setMaxRounds(savedBrain.maxRounds);
+      setAllowNonCashTradeOff(savedBrain.allowNonCashTradeOff);
+      setTradeOffRules(savedBrain.tradeOffRules);
+    };
+
+    setSavingAgentBrain(true);
+    try {
+      const res = await apiFetch(
+        `/api/campaigns/${encodeURIComponent(campaignId)}/agent-brain`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            secretCeiling: ceiling,
+            targetCpe: target,
+            maxRounds,
+            allowNonCashTradeOff,
+            autoEscalateAbovePercent: escalate,
+            manualTakeoverActive,
+            tradeOffRules: rulesPayload,
+          }),
+        }
       );
-      apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/agent-brain`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          tradeOffRules: next.map((r) => ({
-            id: r.id,
-            label: r.name,
-            description: r.description,
-            enabled: r.enabled,
-          })),
-        }),
-      }).catch(() => {});
-      return next;
-    });
+      const data = await res.json().catch(() => null);
+
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        rollbackToSaved();
+        return { ok: false, error: "Sesi Anda telah berakhir. Silakan masuk kembali." };
+      }
+
+      if (!res.ok || !data) {
+        rollbackToSaved();
+        return {
+          ok: false,
+          error:
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal menyimpan pengaturan Agent Brain.",
+        };
+      }
+
+      const nextCeiling =
+        typeof data.secretCeiling === "number" ? data.secretCeiling : ceiling;
+      const nextTarget =
+        typeof data.targetCpe === "number" ? data.targetCpe : target;
+      const nextEscalation =
+        typeof data.autoEscalateAbovePercent === "number"
+          ? data.autoEscalateAbovePercent
+          : escalate;
+      const nextManual =
+        typeof data.manualTakeoverActive === "boolean"
+          ? data.manualTakeoverActive
+          : manualTakeoverActive;
+      const nextMaxRounds =
+        typeof data.maxRounds === "number" ? data.maxRounds : maxRounds;
+      const nextAllow =
+        typeof data.allowNonCashTradeOff === "boolean"
+          ? data.allowNonCashTradeOff
+          : allowNonCashTradeOff;
+      const nextRules = Array.isArray(data.tradeOffRules)
+        ? mapTradeOffRules(data.tradeOffRules)
+        : tradeOffRules;
+
+      setSecretCeilingIdr(nextCeiling);
+      setTargetMaxCpeIdr(nextTarget);
+      setEscalationThresholdPct(nextEscalation);
+      setManualTakeoverActive(nextManual);
+      setMaxRounds(nextMaxRounds);
+      setAllowNonCashTradeOff(nextAllow);
+      setTradeOffRules(nextRules);
+      setSavedBrain({
+        secretCeilingIdr: nextCeiling,
+        targetMaxCpeIdr: nextTarget,
+        escalationThresholdPct: nextEscalation,
+        manualTakeoverActive: nextManual,
+        maxRounds: nextMaxRounds,
+        allowNonCashTradeOff: nextAllow,
+        tradeOffRules: nextRules,
+      });
+      return { ok: true };
+    } catch {
+      rollbackToSaved();
+      return { ok: false, error: "Tidak dapat terhubung ke server. Coba lagi." };
+    } finally {
+      setSavingAgentBrain(false);
+    }
   }
 
   return (
@@ -566,6 +884,10 @@ export function BrandPortalProvider({
         pendingHitlCount,
         kpis,
         cpeTrend,
+        periodDays,
+        setPeriodDays,
+        refreshCampaign,
+        campaignNotFound,
         isLoading,
         approveHitlDeal,
         requestHitlRevision,
@@ -581,7 +903,11 @@ export function BrandPortalProvider({
         setManualTakeoverActive,
         tradeOffRules,
         toggleTradeOffRule,
+        saveAgentBrain,
+        savingAgentBrain,
         apiSynced,
+        error,
+        retry,
       }}
     >
       {children}

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
+import { apiFetch } from '@/lib/api';
 
 interface AuthSplitLayoutProps {
   mode: 'login' | 'register';
@@ -52,8 +53,6 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
     );
   }, [errorMsg, successMsg]);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-
   const getRoleDestination = (role: string, rawNext: string | null) => {
     const safeNext =
       rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//')
@@ -88,10 +87,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
       localStorage.getItem('limetra_token') || sessionStorage.getItem('limetra_token');
     if (!stored) return;
 
-    fetch(`${apiBase}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${stored}` },
-      credentials: 'include',
-    })
+    apiFetch('/api/auth/me')
       .then(async (res) => {
         if (!active || !res.ok) return;
         const data = await res.json();
@@ -105,7 +101,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
     return () => {
       active = false;
     };
-  }, [apiBase, router]);
+  }, [router]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -119,14 +115,12 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
         ? { email, password, remember }
         : { fullName, brandName, email, password };
 
-      const res = await fetch(`${apiBase}${endpoint}`, {
+      const res = await apiFetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || 'Terjadi kesalahan. Silakan coba lagi.');
         return;
@@ -153,9 +147,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
       router.replace(destination);
       router.refresh();
     } catch {
-      setErrorMsg(
-        'Tidak dapat terhubung ke server backend. Pastikan server BE berjalan di port 4000.',
-      );
+      setErrorMsg('Tidak dapat terhubung ke server. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -315,7 +307,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  className="text-slate-400 transition-colors hover:text-slate-700"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center -my-2 -mr-2 rounded-lg text-slate-400 transition-colors hover:text-slate-700"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -331,7 +323,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
                 <div>
                   <Link
                     href="/lupa-sandi"
-                    className="text-xs font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
+                    className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
                   >
                     Lupa kata sandi?
                   </Link>
@@ -430,11 +422,11 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
             </span>
           </button>
 
-          <p className={isLogin ? 'mt-7 text-center text-xs text-slate-500' : 'mt-5 text-center text-xs text-slate-500'}>
+          <p className={isLogin ? 'mt-5 text-center text-xs text-slate-500' : 'mt-4 text-center text-xs text-slate-500'}>
             {isLogin ? 'Belum punya akun?' : 'Sudah punya akun?'}{' '}
             <Link
               href={isLogin ? '/daftar' : '/masuk'}
-              className="font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
+              className="inline-flex min-h-[44px] items-center px-1 align-middle font-semibold text-[#6D28D9] transition-colors hover:text-[#5B21B6]"
             >
               {isLogin ? 'Daftar' : 'Masuk'}
             </Link>

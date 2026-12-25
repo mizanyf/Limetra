@@ -1,13 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Download, ShieldCheck } from "lucide-react";
 import { KpiCard } from "@/components/portal/KpiCard";
-import { StatusPill } from "@/components/portal/StatusPill";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
-import { API_BASE } from "@/lib/api";
+import { apiFetch, clearStoredToken } from "@/lib/api";
+import {
+  AUDIT_LOG_TYPES,
+  getAuditTypeLabel,
+  getSeverityBadgeClass,
+  type AuditLogType,
+} from "@/lib/auditTypes";
 
-type GlobalCategoryFilter = "ALL" | "GUARDRAIL_CHECK" | "PRE_LLM_BLOCK" | "HITL_APPROVED" | "HITL_REJECTED" | "SYSTEM_EVENT";
+type GlobalCategoryFilter = "ALL" | AuditLogType;
 
 interface AdminGlobalAuditEntry {
   id: string;
@@ -16,49 +22,78 @@ interface AdminGlobalAuditEntry {
   session: string;
   category: string;
   summary: string;
-  status: "INFO" | "WARNING" | "ERROR";
-  hash: string;
+  severity: string;
   isolationNote: string;
 }
 
 export default function AdminAuditLogsPage() {
+  const router = useRouter();
   const { searchQuery } = useAdminPortal();
   const [category, setCategory] = useState<GlobalCategoryFilter>("ALL");
   const [logs, setLogs] = useState<AdminGlobalAuditEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let active = true;
+
     async function loadLogs() {
+      setLoading(true);
+      setError("");
       try {
-        const res = await fetch(`${API_BASE}/api/admin/audit-logs?limit=100`, {
-          credentials: "include"
-        });
+        const res = await apiFetch("/api/admin/audit-logs?limit=100");
+        if (!active) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
+
         if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setLogs([]);
+          setError(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal memuat audit logs."
+          );
           setLoading(false);
           return;
         }
-        const data = await res.json();
-        const mapped = data.logs.map((log: any) => ({
-          id: log.id,
-          timestamp: new Date(log.createdAt).toLocaleString('id-ID'),
-          campaign: log.campaignId || "N/A",
-          session: log.creatorHandle || "System",
-          category: log.type,
-          summary: log.detail || log.actionTaken,
-          status: log.severity,
-          hash: log.id.slice(0, 12),
-          isolationNote: "Strict isolation enforced",
-        }));
+
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        const mapped: AdminGlobalAuditEntry[] = Array.isArray(data.logs)
+          ? data.logs.map((log: any) => ({
+              id: String(log.id ?? ""),
+              timestamp: new Date(log.createdAt).toLocaleString("id-ID"),
+              campaign: log.campaignId || "N/A",
+              session: log.creatorHandle || "System",
+              category: String(log.type ?? ""),
+              summary: log.detail || log.actionTaken || "",
+              severity: String(log.severity ?? "INFO"),
+              isolationNote: "Strict isolation enforced",
+            }))
+          : [];
         setLogs(mapped);
         if (mapped.length > 0) setSelectedId(mapped[0].id);
         setLoading(false);
       } catch {
+        if (!active) return;
+        setLogs([]);
+        setError("Tidak dapat terhubung ke server. Coba lagi.");
         setLoading(false);
       }
     }
+
     loadLogs();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [reloadKey, router]);
 
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = logs.filter((row) => {
@@ -75,9 +110,9 @@ export default function AdminAuditLogsPage() {
   const activeEntry = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
   function handleExportCsv() {
-    const header = "ID,Waktu,Kampanye,Sesi,Kategori,Ringkasan,Status,Hash";
+    const header = "ID,Waktu,Kampanye,Sesi,Kategori,Ringkasan,Severity";
     const rows = filtered.map((r) =>
-      [r.id, r.timestamp, r.campaign, r.session, r.category, r.summary, r.status, r.hash]
+      [r.id, r.timestamp, r.campaign, r.session, r.category, r.summary, r.severity]
         .map((val) => `"${String(val).replace(/"/g, '""')}"`)
         .join(",")
     );
@@ -99,6 +134,38 @@ export default function AdminAuditLogsPage() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
+            Audit Logs Lintas-Tenant
+          </h1>
+          <p className="text-[13px] text-[#526075] mt-0.5">
+            Riwayat lengkap guardrail checks, eskalasi HITL, dan event sistem
+            lintas kampanye.
+          </p>
+        </div>
+        <div
+          role="alert"
+          className="rounded-[14px] bg-white border border-[#EAECEF] p-8 text-center space-y-3"
+        >
+          <p className="text-[15px] font-semibold text-[#111827]">
+            Gagal memuat audit logs
+          </p>
+          <p className="text-[13px] text-[#526075]">{error}</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -114,7 +181,8 @@ export default function AdminAuditLogsPage() {
         <button
           type="button"
           onClick={handleExportCsv}
-          className="flex items-center gap-2 h-9 px-4 rounded-lg bg-white border border-[#EAECEF] text-[#111827] text-[13px] font-medium hover:bg-[#FAFAFC] transition-colors"
+          disabled={filtered.length === 0}
+          className="flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-white border border-[#EAECEF] text-[#111827] text-[13px] font-medium hover:bg-[#FAFAFC] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Download size={16} />
           <span>Ekspor CSV</span>
@@ -130,19 +198,19 @@ export default function AdminAuditLogsPage() {
         />
         <KpiCard
           label="Info"
-          value={String(logs.filter((l) => l.status === "INFO").length)}
+          value={String(logs.filter((l) => l.severity === "INFO").length)}
           sublabel="Level rendah"
           tone="emerald"
         />
         <KpiCard
-          label="Warning"
-          value={String(logs.filter((l) => l.status === "WARNING").length)}
+          label="Medium"
+          value={String(logs.filter((l) => l.severity === "MEDIUM").length)}
           sublabel="Perlu perhatian"
           tone="amber"
         />
         <KpiCard
-          label="Error"
-          value={String(logs.filter((l) => l.status === "ERROR").length)}
+          label="High"
+          value={String(logs.filter((l) => l.severity === "HIGH").length)}
           sublabel="Masalah kritis"
           tone="slate"
         />
@@ -153,14 +221,15 @@ export default function AdminAuditLogsPage() {
           <div
             role="tablist"
             aria-label="Filter kategori audit log"
-            className="flex flex-wrap items-center gap-3 border-b border-[#EAECEF] px-4"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#EAECEF] px-4 py-1"
           >
             {(
               [
                 { id: "ALL", label: "Semua" },
-                { id: "GUARDRAIL_CHECK", label: "Guardrail" },
-                { id: "HITL_APPROVED", label: "HITL Approve" },
-                { id: "PRE_LLM_BLOCK", label: "Pre-LLM Block" },
+                ...AUDIT_LOG_TYPES.map((type) => ({
+                  id: type,
+                  label: getAuditTypeLabel(type),
+                })),
               ] as { id: GlobalCategoryFilter; label: string }[]
             ).map((tab) => {
               const active = category === tab.id;
@@ -171,7 +240,7 @@ export default function AdminAuditLogsPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setCategory(tab.id)}
-                  className={`min-h-[44px] py-3 text-[12px] border-b-2 transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] py-2 text-[12px] border-b-2 transition-colors whitespace-nowrap ${
                     active
                       ? "border-[#6D28D9] text-[#111827] font-semibold"
                       : "border-transparent text-[#526075] hover:text-[#111827] font-medium"
@@ -186,7 +255,9 @@ export default function AdminAuditLogsPage() {
           <div className="divide-y divide-[#F1F3F7] max-h-[600px] overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-8 text-center text-[13px] text-[#526075]">
-                Tidak ada log yang cocok dengan filter saat ini.
+                {logs.length === 0
+                  ? "Belum ada audit log yang tercatat."
+                  : "Tidak ada log yang cocok dengan filter saat ini."}
               </div>
             ) : (
               filtered.map((entry) => {
@@ -206,7 +277,11 @@ export default function AdminAuditLogsPage() {
                       <span className="text-[11px] font-mono text-[#526075] tabular-nums">
                         {entry.timestamp}
                       </span>
-                      <StatusPill status={entry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(entry.severity)}`}
+                      >
+                        {entry.severity}
+                      </span>
                     </div>
                     <p className="text-[13px] font-medium text-[#111827] mb-1">
                       {entry.category}
@@ -238,7 +313,11 @@ export default function AdminAuditLogsPage() {
                     </p>
                   </div>
                 </div>
-                <StatusPill status={activeEntry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(activeEntry.severity)}`}
+                >
+                  {activeEntry.severity}
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-4 p-4 rounded-lg bg-[#F9FAFB]">
@@ -280,10 +359,10 @@ export default function AdminAuditLogsPage() {
 
               <div className="pt-4 border-t border-[#EAECEF]">
                 <p className="text-[11px] font-medium text-[#526075] uppercase tracking-wider mb-1.5">
-                  Hash Kriptografis
+                  ID Log
                 </p>
                 <code className="block px-3 py-2 rounded-md bg-[#F9FAFB] text-[12px] font-mono text-[#111827] break-all">
-                  {activeEntry.hash}
+                  {activeEntry.id}
                 </code>
               </div>
             </div>

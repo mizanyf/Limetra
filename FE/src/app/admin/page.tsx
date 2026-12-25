@@ -269,7 +269,7 @@ export default function AdminAiOpsPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-[0_12px_36px_rgba(15,23,42,0.14)] space-y-4"
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#F1F3F7]">
               <div>
@@ -287,7 +287,7 @@ export default function AdminAiOpsPage() {
                 type="button"
                 onClick={() => setInspectedRow(null)}
                 aria-label="Tutup dialog inspeksi"
-                className="min-h-[36px] min-w-[36px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6]"
+                className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6]"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -327,14 +327,14 @@ export default function AdminAiOpsPage() {
             <div className="flex items-center justify-end gap-2 pt-2">
               <Link
                 href="/admin/audit-logs"
-                className="min-h-[40px] inline-flex items-center rounded-[10px] border border-[#E2E8F0] px-3.5 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC]"
+                className="min-h-[44px] inline-flex items-center rounded-[10px] border border-[#E2E8F0] px-3.5 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC]"
               >
                 Buka Audit Logs
               </Link>
               <button
                 type="button"
                 onClick={() => setInspectedRow(null)}
-                className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6]"
+                className="min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6]"
               >
                 Tutup
               </button>

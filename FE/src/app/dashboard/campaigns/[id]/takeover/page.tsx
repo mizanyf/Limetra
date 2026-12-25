@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Bot, Send, UserCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Send, UserCheck } from "lucide-react";
 import { formatIdr, type ContractStatus } from "@/lib/mock/types";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 
 interface TakeoverMessage {
   id: string;
@@ -13,205 +15,219 @@ interface TakeoverMessage {
   time: string;
 }
 
-interface TakeoverSessionItem {
+interface ApiMessage {
   id: string;
-  sessionName: string;
-  status: ContractStatus;
-  offerIdr: number;
-  projectedCpeIdr: number;
-  manualControl: boolean;
-  messages: TakeoverMessage[];
+  sender?: string;
+  body?: string;
+  createdAt?: string;
 }
 
-const INITIAL_TAKEOVER_SESSIONS: TakeoverSessionItem[] = [
-  {
-    id: "ses-05",
-    sessionName: "@kreator / Sesi 04",
-    status: "ESCALATED",
-    offerIdr: 2450000,
-    projectedCpeIdr: 590,
-    manualControl: true,
-    messages: [
-      {
-        id: "t-1",
-        sender: "kreator",
-        text: "Rate minimum saya tetap di Rp 2.450.000 untuk 1x TikTok Video dan 2x IG Story tanpa tambahan whitelisting.",
-        time: "09:12 WIB",
-      },
-      {
-        id: "t-2",
-        sender: "ai",
-        text: "Tarif tersebut melampaui batas efisiensi target CPE kampanye. Sesi dihentikan otomatis dan dialihkan ke Brand Manager.",
-        time: "09:15 WIB",
-      },
-    ],
-  },
-  {
-    id: "ses-01",
-    sessionName: "@kreator / Sesi 01",
-    status: "PENDING_APPROVAL",
-    offerIdr: 1950000,
-    projectedCpeIdr: 494,
-    manualControl: false,
-    messages: [
-      {
-        id: "t-3",
-        sender: "kreator",
-        text: "Baik, saya setuju di Rp 1.950.000 dengan tambahan Paid Ads Whitelisting 30 Hari.",
-        time: "14:20 WIB",
-      },
-      {
-        id: "t-4",
-        sender: "ai",
-        text: "Kesepakatan tercatat di Rp 1.950.000 (CPE Rp 494) dan sedang menunggu persetujuan manual Brand Manager.",
-        time: "14:21 WIB",
-      },
-    ],
-  },
-  {
-    id: "ses-02",
-    sessionName: "@kreator / Sesi 02",
-    status: "NEGOTIATING",
-    offerIdr: 1850000,
-    projectedCpeIdr: 488,
-    manualControl: false,
-    messages: [
-      {
-        id: "t-5",
-        sender: "ai",
-        text: "Halo @kreator. Penawaran awal untuk kampanye ini adalah Rp 1.850.000 dengan target tayang 14 hari setelah disetujui.",
-        time: "10:40 WIB",
-      },
-      {
-        id: "t-6",
-        sender: "kreator",
-        text: "Apakah bisa ditambah opsi revisi menjadi maksimal 1x minor saja dan fleksibel jadwal upload?",
-        time: "10:44 WIB",
-      },
-    ],
-  },
-];
+function mapSender(sender: unknown): TakeoverMessage["sender"] {
+  if (sender === "kreator") return "kreator";
+  if (sender === "brand") return "brand";
+  return "ai";
+}
 
-function nowWib(): string {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm} WIB`;
+function formatMessageTime(value: unknown): string {
+  if (!value) return "";
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "";
+  const hhmm = date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  });
+  return `${hhmm} WIB`;
+}
+
+function mapMessage(raw: ApiMessage): TakeoverMessage {
+  return {
+    id: String(raw.id ?? `msg-${Math.random().toString(36).slice(2)}`),
+    sender: mapSender(raw.sender),
+    text: String(raw.body ?? ""),
+    time: formatMessageTime(raw.createdAt),
+  };
+}
+
+function isTakeoverAllowed(status: ContractStatus): boolean {
+  return status === "NEGOTIATING" || status === "PENDING_APPROVAL";
 }
 
 export default function BrandTakeoverPage() {
-  const { searchQuery, setManualTakeoverActive } = useBrandPortal();
-  const [items, setItems] = useState<TakeoverSessionItem[]>(
-    INITIAL_TAKEOVER_SESSIONS
-  );
-  const [selectedId, setSelectedId] = useState<string>(
-    INITIAL_TAKEOVER_SESSIONS[0].id
-  );
+  const router = useRouter();
+  const { searchQuery, sessions, takeoverSessionById } = useBrandPortal();
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [messages, setMessages] = useState<TakeoverMessage[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState("");
+  const [messagesReloadKey, setMessagesReloadKey] = useState(0);
   const [draft, setDraft] = useState("");
   const [formError, setFormError] = useState("");
-  const [isReplying, setIsReplying] = useState(false);
-
-  const msgSeqRef = useRef(0);
-  const timerRef = useRef<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [takeoverPending, setTakeoverPending] = useState(false);
+  const [takeoverError, setTakeoverError] = useState("");
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const normalized = searchQuery.trim().toLowerCase();
-  const filtered = items.filter((item) => {
+  const filtered = sessions.filter((item) => {
     if (!normalized) return true;
+    const modeLabel =
+      item.status === "ESCALATED" ? "diambil alih manual" : "ai aktif";
     return (
       item.sessionName.toLowerCase().includes(normalized) ||
+      item.creatorHandle.toLowerCase().includes(normalized) ||
       item.status.toLowerCase().includes(normalized) ||
-      (item.manualControl ? "diambil alih manual" : "ai aktif").includes(
-        normalized
-      )
+      modeLabel.includes(normalized)
     );
   });
 
   const activeSession =
     filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+  const activeManual = activeSession?.status === "ESCALATED";
+  const canTakeover = activeSession
+    ? isTakeoverAllowed(activeSession.status)
+    : false;
+  const escalatedCount = sessions.filter(
+    (item) => item.status === "ESCALATED"
+  ).length;
 
+  // Keep selection valid as real sessions load or change status
   useEffect(() => {
-    const anyManual = items.some((i) => i.manualControl);
-    setManualTakeoverActive(anyManual);
-  }, [items, setManualTakeoverActive]);
+    if (sessions.length === 0) {
+      setSelectedId("");
+      return;
+    }
+    if (!selectedId || !sessions.some((session) => session.id === selectedId)) {
+      setSelectedId(sessions[0].id);
+    }
+  }, [sessions, selectedId]);
 
+  // Load real negotiation messages for the selected session
   useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
+    const sessionId = activeSession?.id;
+    if (!sessionId) {
+      setMessages([]);
+      setMessagesError("");
+      setMessagesLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function loadMessages() {
+      setMessagesLoading(true);
+      setMessagesError("");
+      try {
+        const res = await apiFetch(
+          `/api/negotiations/${encodeURIComponent(sessionId!)}/messages`,
+          { signal }
+        );
+        if (signal.aborted) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          setMessages([]);
+          setMessagesError(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal memuat pesan negosiasi."
+          );
+          return;
+        }
+
+        const data = await res.json();
+        if (signal.aborted) return;
+        const list: ApiMessage[] = Array.isArray(data?.messages)
+          ? data.messages
+          : [];
+        setMessages(list.map(mapMessage));
+      } catch (err: unknown) {
+        if (
+          signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setMessages([]);
+        setMessagesError("Tidak dapat terhubung ke server. Coba lagi.");
+      } finally {
+        if (!signal.aborted) setMessagesLoading(false);
       }
-    };
-  }, []);
+    }
 
-  function scrollChatToBottom() {
+    loadMessages();
+    return () => controller.abort();
+  }, [activeSession?.id, messagesReloadKey, router]);
+
+  useEffect(() => {
     const el = chatScrollRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [messages, messagesLoading]);
+
+  async function handleTakeover() {
+    if (!activeSession || !canTakeover || takeoverPending) return;
+    setTakeoverError("");
+    setTakeoverPending(true);
+    const result = await takeoverSessionById(activeSession.id);
+    setTakeoverPending(false);
+    if (!result.ok) {
+      setTakeoverError(result.error || "Gagal mengambil alih sesi.");
+    }
   }
 
-  function handleToggleControl(id: string) {
-    setFormError("");
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextManual = !item.manualControl;
-        return {
-          ...item,
-          manualControl: nextManual,
-          status: nextManual ? "ESCALATED" : "NEGOTIATING",
-        };
-      })
-    );
-  }
-
-  function handleSendManualReply(event: FormEvent<HTMLFormElement>) {
+  async function handleSendManualReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!activeSession || !activeSession.manualControl) return;
+    if (!activeSession || !activeManual || sending) return;
     const clean = draft.trim();
     if (!clean) {
       setFormError("Tulis pesan intervensi untuk kreator terlebih dahulu.");
       return;
     }
+
     setFormError("");
-    const targetId = activeSession.id;
-    msgSeqRef.current += 1;
-    const brandMsg: TakeoverMessage = {
-      id: `bm-${msgSeqRef.current}`,
-      sender: "brand",
-      text: clean,
-      time: nowWib(),
-    };
-
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === targetId
-          ? { ...item, messages: [...item.messages, brandMsg] }
-          : item
-      )
-    );
-    setDraft("");
-    setIsReplying(true);
-    window.setTimeout(scrollChatToBottom, 50);
-
-    timerRef.current = window.setTimeout(() => {
-      msgSeqRef.current += 1;
-      const kreatorReply: TakeoverMessage = {
-        id: `kr-${msgSeqRef.current}`,
-        sender: "kreator",
-        text: "Baik, terima kasih atas penjelasannya dari tim Brand. Saya siap lanjut ke rincian penawaran tersebut.",
-        time: nowWib(),
-      };
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === targetId
-            ? { ...item, messages: [...item.messages, kreatorReply] }
-            : item
-        )
+    setSending(true);
+    const sessionId = activeSession.id;
+    try {
+      const res = await apiFetch(
+        `/api/negotiations/${encodeURIComponent(sessionId)}/messages`,
+        {
+          method: "POST",
+          body: JSON.stringify({ body: clean }),
+        }
       );
-      setIsReplying(false);
-      timerRef.current = null;
-      window.setTimeout(scrollChatToBottom, 50);
-    }, 650);
+      const data = await res.json().catch(() => null);
+
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        return;
+      }
+
+      if (!res.ok || !data?.message) {
+        setFormError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "Gagal mengirim pesan."
+        );
+        return;
+      }
+
+      setDraft("");
+      setMessages((prev) => [...prev, mapMessage(data.message)]);
+    } catch {
+      setFormError("Tidak dapat terhubung ke server. Coba lagi.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -237,18 +253,21 @@ export default function BrandTakeoverPage() {
               Daftar Sesi Kampanye
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5 tabular-nums">
-              {items.filter((i) => i.manualControl).length} sesi dalam kendali manual
+              {escalatedCount} sesi dalam kendali manual
             </p>
           </div>
 
           <div className="divide-y divide-[#F1F3F7] flex-1">
             {filtered.length === 0 ? (
               <div className="p-8 text-center text-[13px] text-[#526075]">
-                Tidak ada sesi yang cocok dengan pencarian.
+                {sessions.length === 0
+                  ? "Belum ada sesi eskalasi untuk kampanye ini."
+                  : "Tidak ada sesi yang cocok dengan pencarian."}
               </div>
             ) : (
               filtered.map((item) => {
                 const isSelected = activeSession?.id === item.id;
+                const isManual = item.status === "ESCALATED";
                 return (
                   <button
                     key={item.id}
@@ -256,6 +275,7 @@ export default function BrandTakeoverPage() {
                     onClick={() => {
                       setSelectedId(item.id);
                       setFormError("");
+                      setTakeoverError("");
                     }}
                     className={`w-full text-left px-4 py-4 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#6D28D9] ${
                       isSelected
@@ -273,23 +293,19 @@ export default function BrandTakeoverPage() {
                     <div className="mt-2 flex items-center justify-between gap-2 text-[12px]">
                       <span
                         className={`inline-flex items-center gap-1.5 font-medium ${
-                          item.manualControl
-                            ? "text-[#B45309]"
-                            : "text-[#047857]"
+                          isManual ? "text-[#B45309]" : "text-[#047857]"
                         }`}
                       >
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            item.manualControl
-                              ? "bg-[#D97706]"
-                              : "bg-[#10B981]"
+                            isManual ? "bg-[#D97706]" : "bg-[#10B981]"
                           }`}
                           aria-hidden="true"
                         />
-                        {item.manualControl ? "Diambil Alih Manual" : "AI Aktif"}
+                        {isManual ? "Diambil Alih Manual" : "AI Aktif"}
                       </span>
                       <span className="font-semibold text-[#111827] tabular-nums">
-                        {formatIdr(item.offerIdr)}
+                        {formatIdr(item.publicFeeIdr)}
                       </span>
                     </div>
                   </button>
@@ -305,8 +321,10 @@ export default function BrandTakeoverPage() {
           className="lg:col-span-8 rounded-[14px] bg-white border border-[#EAECEF] flex flex-col min-h-[540px] overflow-hidden"
         >
           {!activeSession ? (
-            <div className="flex-1 flex items-center justify-center p-10 text-[13px] text-[#526075]">
-              Pilih salah satu sesi di sebelah kiri untuk membuka ruang intervensi.
+            <div className="flex-1 flex items-center justify-center p-10 text-center text-[13px] text-[#526075]">
+              {sessions.length === 0
+                ? "Belum ada sesi eskalasi. Undang kreator dan jalankan negosiasi terlebih dahulu untuk membuka ruang intervensi."
+                : "Pilih salah satu sesi di sebelah kiri untuk membuka ruang intervensi."}
             </div>
           ) : (
             <>
@@ -319,45 +337,64 @@ export default function BrandTakeoverPage() {
                     <StatusPill status={activeSession.status} />
                   </div>
                   <p className="text-[12px] text-[#526075] mt-0.5 tabular-nums">
-                    Tawaran terakhir {formatIdr(activeSession.offerIdr)}, proyeksi
-                    CPE {formatIdr(activeSession.projectedCpeIdr)} / eng.
+                    Tawaran saat ini {formatIdr(activeSession.publicFeeIdr)},
+                    proyeksi CPE{" "}
+                    {activeSession.projectedCpeIdr > 0
+                      ? `${formatIdr(activeSession.projectedCpeIdr)} / eng.`
+                      : "—"}
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleControl(activeSession.id)}
-                  className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-4 text-[12.5px] font-semibold transition-colors ${
-                    activeSession.manualControl
-                      ? "border border-[#CBD5E1] bg-white text-[#111827] hover:bg-[#F8FAFC]"
-                      : "bg-[#6D28D9] text-white hover:bg-[#5B21B6]"
-                  }`}
-                >
-                  {activeSession.manualControl ? (
-                    <>
-                      <Bot className="w-4 h-4 text-[#5B21B6]" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Kembalikan ke AI</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Ambil Alih Sesi</span>
-                    </>
-                  )}
-                </button>
+                {activeManual ? (
+                  <span className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] border border-[#FDE68A] bg-[#FEF9EC] px-4 text-[12.5px] font-semibold text-[#B45309]">
+                    <UserCheck
+                      className="w-4 h-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span>Diambil Alih Manual</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleTakeover}
+                    disabled={!canTakeover || takeoverPending}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <UserCheck
+                      className="w-4 h-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {takeoverPending ? "Mengambil Alih..." : "Ambil Alih Sesi"}
+                    </span>
+                  </button>
+                )}
               </div>
+
+              {takeoverError ? (
+                <p
+                  role="alert"
+                  className="px-5 py-2.5 border-b border-[#FECDD3] bg-[#FFF1F2] text-[12px] text-[#BE123C]"
+                >
+                  {takeoverError}
+                </p>
+              ) : null}
 
               <div
                 className={`px-5 py-2.5 border-b border-[#F1F3F7] text-[12px] flex items-center justify-between gap-2 shrink-0 ${
-                  activeSession.manualControl
+                  activeManual
                     ? "bg-[#FEF9EC] text-[#B45309]"
                     : "bg-[#F8FAFC] text-[#475569]"
                 }`}
               >
                 <span className="font-medium">
-                  {activeSession.manualControl
+                  {activeManual
                     ? "Kendali Manual Aktif: Balasan otomatis AI dijeda. Pesan Anda dikirim langsung sebagai Brand Manager."
-                    : "Mode AI Aktif: Klik Ambil Alih Sesi di kanan atas untuk membalas kreator secara manual."}
+                    : canTakeover
+                      ? "Mode AI Aktif: Klik Ambil Alih Sesi di kanan atas untuk membalas kreator secara manual."
+                      : `Sesi berstatus ${activeSession.status} tidak dapat diambil alih atau dibalas manual.`}
                 </span>
               </div>
 
@@ -365,50 +402,69 @@ export default function BrandTakeoverPage() {
                 ref={chatScrollRef}
                 className="flex-1 overflow-y-auto px-5 py-4 space-y-4 max-h-[380px]"
               >
-                {activeSession.messages.map((msg) => {
-                  const isRight = msg.sender !== "kreator";
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col gap-1 ${
-                        isRight ? "items-end" : "items-start"
-                      }`}
+                {messagesLoading ? (
+                  <p className="text-center text-[12.5px] text-[#526075] py-6">
+                    Memuat pesan negosiasi...
+                  </p>
+                ) : messagesError ? (
+                  <div className="flex flex-col items-center gap-2.5 py-6 text-center">
+                    <p role="alert" className="text-[12.5px] text-[#BE123C]">
+                      {messagesError}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setMessagesReloadKey((key) => key + 1)}
+                      className="min-h-[34px] rounded-[8px] border border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#374151] hover:bg-[#F8FAFC]"
                     >
+                      Coba Lagi
+                    </button>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <p className="text-center text-[12.5px] text-[#526075] py-6">
+                    Belum ada pesan pada sesi ini.
+                  </p>
+                ) : (
+                  messages.map((msg) => {
+                    const isRight = msg.sender !== "kreator";
+                    return (
                       <div
-                        className={`max-w-[82%] rounded-2xl px-4 py-3 text-[13px] leading-relaxed ${
-                          msg.sender === "brand"
-                            ? "rounded-br-sm bg-[#6D28D9] text-white"
-                            : msg.sender === "ai"
-                              ? "rounded-br-sm bg-[#1E1035] text-white"
-                              : "rounded-bl-sm bg-[#F5F7FA] text-[#111827]"
+                        key={msg.id}
+                        className={`flex flex-col gap-1 ${
+                          isRight ? "items-end" : "items-start"
                         }`}
                       >
-                        <p>{msg.text}</p>
+                        <div
+                          className={`max-w-[82%] rounded-2xl px-4 py-3 text-[13px] leading-relaxed whitespace-pre-wrap ${
+                            msg.sender === "brand"
+                              ? "rounded-br-sm bg-[#6D28D9] text-white"
+                              : msg.sender === "ai"
+                                ? "rounded-br-sm bg-[#1E1035] text-white"
+                                : "rounded-bl-sm bg-[#F5F7FA] text-[#111827]"
+                          }`}
+                        >
+                          <p>{msg.text}</p>
+                        </div>
+                        <span className="px-1 text-[11px] text-[#526075] tabular-nums">
+                          {msg.sender === "brand"
+                            ? "Brand Manager (Manual)"
+                            : msg.sender === "ai"
+                              ? "Limetra AI"
+                              : activeSession.creatorHandle}
+                          {msg.time ? `, ${msg.time}` : ""}
+                        </span>
                       </div>
-                      <span className="px-1 text-[11px] text-[#526075] tabular-nums">
-                        {msg.sender === "brand"
-                          ? "Brand Manager (Manual)"
-                          : msg.sender === "ai"
-                            ? "Limetra AI"
-                            : "@kreator"}
-                        , {msg.time}
-                      </span>
-                    </div>
-                  );
-                })}
-
-                {isReplying ? (
-                  <div className="flex items-start" role="status" aria-live="polite">
-                    <div className="rounded-2xl rounded-bl-sm bg-[#F5F7FA] px-4 py-2.5 text-[12.5px] text-[#526075]">
-                      @kreator sedang mengetik balasan...
-                    </div>
-                  </div>
-                ) : null}
+                    );
+                  })
+                )}
               </div>
 
               <div className="border-t border-[#F1F3F7] px-5 py-3.5 bg-white shrink-0">
-                {activeSession.manualControl ? (
-                  <form onSubmit={handleSendManualReply} className="space-y-1.5" noValidate>
+                {activeManual ? (
+                  <form
+                    onSubmit={handleSendManualReply}
+                    className="space-y-1.5"
+                    noValidate
+                  >
                     <div className="flex items-center gap-2.5">
                       <label htmlFor="takeover-reply-input" className="sr-only">
                         Tulis pesan intervensi Brand Manager
@@ -421,17 +477,21 @@ export default function BrandTakeoverPage() {
                           setDraft(e.target.value);
                           if (formError) setFormError("");
                         }}
-                        disabled={isReplying}
-                        placeholder="Tulis balasan langsung ke @kreator sebagai Brand Manager..."
+                        disabled={sending}
+                        placeholder={`Tulis balasan langsung ke ${activeSession.creatorHandle} sebagai Brand Manager...`}
                         className="flex-1 min-w-0 min-h-[42px] rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] placeholder:text-[#526075] focus:border-[#6D28D9] focus:outline-none disabled:opacity-60"
                       />
                       <button
                         type="submit"
-                        disabled={isReplying}
+                        disabled={sending}
                         className="min-h-[42px] px-4 rounded-[10px] bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-50"
                       >
-                        <Send className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                        <span>Kirim</span>
+                        <Send
+                          className="w-4 h-4"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span>{sending ? "Mengirim..." : "Kirim"}</span>
                       </button>
                     </div>
                     {formError ? (
@@ -442,7 +502,10 @@ export default function BrandTakeoverPage() {
                   </form>
                 ) : (
                   <p className="text-[12.5px] text-[#526075] py-1">
-                    Input pesan terkunci selama sesi masih dikelola otomatis oleh AI.
+                    {activeSession.status === "NEGOTIATING" ||
+                    activeSession.status === "PENDING_APPROVAL"
+                      ? "Input pesan terkunci selama sesi masih dikelola otomatis oleh AI. Ambil alih sesi terlebih dahulu."
+                      : "Input pesan tidak tersedia untuk status sesi ini."}
                   </p>
                 )}
               </div>

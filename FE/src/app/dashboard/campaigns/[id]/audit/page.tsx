@@ -1,10 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
-import { StatusPill } from "@/components/portal/StatusPill";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { API_BASE } from "@/lib/api";
+import { apiFetch, clearStoredToken } from "@/lib/api";
+import {
+  AUDIT_LOG_TYPES,
+  getAuditTypeLabel,
+  getSeverityBadgeClass,
+  type AuditLogType,
+} from "@/lib/auditTypes";
 
 type BrandAuditEntry = {
   id: string;
@@ -12,50 +18,81 @@ type BrandAuditEntry = {
   sessionName: string;
   category: string;
   summary: string;
-  status: "INFO" | "WARNING" | "ERROR";
-  hash: string;
+  severity: string;
   isolationNote: string;
 };
 
-type CategoryFilter = "ALL" | "PRE_LLM_BLOCK" | "CPE_CHECK" | "HITL_APPROVE" | "TRADE_OFF";
+type CategoryFilter = "ALL" | AuditLogType;
 
 export default function BrandAuditPage() {
+  const router = useRouter();
   const { searchQuery, campaignId } = useBrandPortal();
   const [category, setCategory] = useState<CategoryFilter>("ALL");
   const [logs, setLogs] = useState<BrandAuditEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let active = true;
+
     async function loadAuditLogs() {
+      setLoading(true);
+      setError("");
       try {
-        const res = await fetch(`${API_BASE}/api/campaigns/${encodeURIComponent(campaignId)}/audit-logs`, {
-          credentials: "include"
-        });
+        const res = await apiFetch(
+          `/api/campaigns/${encodeURIComponent(campaignId)}/audit-logs`
+        );
+        if (!active) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
+
         if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setLogs([]);
+          setError(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal memuat audit log kampanye."
+          );
           setLoading(false);
           return;
         }
-        const data = await res.json();
-        const mapped = data.logs.map((log: any) => ({
-          id: log.id,
-          timestamp: new Date(log.createdAt).toLocaleString('id-ID'),
-          sessionName: log.creatorHandle || "System",
-          category: log.type,
-          summary: log.detail || log.actionTaken,
-          status: log.severity,
-          hash: log.id.slice(0, 12),
-          isolationNote: "Strict isolation enforced per session",
-        }));
+
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        const mapped: BrandAuditEntry[] = Array.isArray(data.logs)
+          ? data.logs.map((log: any) => ({
+              id: String(log.id ?? ""),
+              timestamp: new Date(log.createdAt).toLocaleString("id-ID"),
+              sessionName: log.creatorHandle || "System",
+              category: String(log.type ?? ""),
+              summary: log.detail || log.actionTaken || "",
+              severity: String(log.severity ?? "INFO"),
+              isolationNote: "Strict isolation enforced per session",
+            }))
+          : [];
         setLogs(mapped);
         if (mapped.length > 0) setSelectedId(mapped[0].id);
         setLoading(false);
       } catch {
+        if (!active) return;
+        setLogs([]);
+        setError("Tidak dapat terhubung ke server. Coba lagi.");
         setLoading(false);
       }
     }
+
     loadAuditLogs();
-  }, [campaignId]);
+    return () => {
+      active = false;
+    };
+  }, [campaignId, reloadKey, router]);
 
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = logs.filter((entry) => {
@@ -71,9 +108,9 @@ export default function BrandAuditPage() {
   const activeEntry = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
   function handleExportCsv() {
-    const header = "ID,Waktu,Sesi,Kategori,Ringkasan,Status,Hash";
+    const header = "ID,Waktu,Sesi,Kategori,Ringkasan,Severity";
     const rows = filtered.map((r) =>
-      [r.id, r.timestamp, r.sessionName, r.category, r.summary, r.status, r.hash]
+      [r.id, r.timestamp, r.sessionName, r.category, r.summary, r.severity]
         .map((val) => `"${String(val).replace(/"/g, '""')}"`)
         .join(",")
     );
@@ -95,6 +132,37 @@ export default function BrandAuditPage() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
+            Audit Log Kampanye
+          </h1>
+          <p className="text-[13px] text-[#526075] mt-0.5">
+            Riwayat lengkap guardrail checks dan eskalasi HITL untuk kampanye ini.
+          </p>
+        </div>
+        <div
+          role="alert"
+          className="rounded-[14px] bg-white border border-[#EAECEF] p-8 text-center space-y-3"
+        >
+          <p className="text-[15px] font-semibold text-[#111827]">
+            Gagal memuat audit log kampanye
+          </p>
+          <p className="text-[13px] text-[#526075]">{error}</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -110,7 +178,7 @@ export default function BrandAuditPage() {
           type="button"
           onClick={handleExportCsv}
           disabled={filtered.length === 0}
-          className="flex items-center gap-2 h-9 px-4 rounded-lg bg-white border border-[#EAECEF] text-[#111827] text-[13px] font-medium hover:bg-[#FAFAFC] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-white border border-[#EAECEF] text-[#111827] text-[13px] font-medium hover:bg-[#FAFAFC] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Download size={16} />
           <span>Ekspor CSV</span>
@@ -122,14 +190,15 @@ export default function BrandAuditPage() {
           <div
             role="tablist"
             aria-label="Filter kategori"
-            className="flex flex-wrap items-center gap-3 border-b border-[#EAECEF] px-4"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#EAECEF] px-4 py-1"
           >
             {(
               [
                 { id: "ALL", label: "Semua" },
-                { id: "PRE_LLM_BLOCK", label: "Pre-LLM Block" },
-                { id: "CPE_CHECK", label: "CPE Check" },
-                { id: "HITL_APPROVE", label: "HITL" },
+                ...AUDIT_LOG_TYPES.map((type) => ({
+                  id: type,
+                  label: getAuditTypeLabel(type),
+                })),
               ] as { id: CategoryFilter; label: string }[]
             ).map((tab) => {
               const active = category === tab.id;
@@ -140,7 +209,7 @@ export default function BrandAuditPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setCategory(tab.id)}
-                  className={`min-h-[44px] py-3 text-[12px] border-b-2 transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] py-2 text-[12px] border-b-2 transition-colors whitespace-nowrap ${
                     active
                       ? "border-[#6D28D9] text-[#111827] font-semibold"
                       : "border-transparent text-[#526075] hover:text-[#111827] font-medium"
@@ -155,7 +224,9 @@ export default function BrandAuditPage() {
           <div className="divide-y divide-[#F1F3F7] max-h-[600px] overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-8 text-center text-[13px] text-[#526075]">
-                Tidak ada log yang cocok dengan filter saat ini.
+                {logs.length === 0
+                  ? "Belum ada audit log untuk kampanye ini."
+                  : "Tidak ada log yang cocok dengan filter saat ini."}
               </div>
             ) : (
               filtered.map((entry) => {
@@ -175,7 +246,11 @@ export default function BrandAuditPage() {
                       <span className="text-[11px] font-mono text-[#526075]">
                         {entry.timestamp}
                       </span>
-                      <StatusPill status={entry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(entry.severity)}`}
+                      >
+                        {entry.severity}
+                      </span>
                     </div>
                     <p className="text-[13px] font-medium text-[#111827] mb-1">
                       {entry.category}
@@ -202,7 +277,11 @@ export default function BrandAuditPage() {
                     {activeEntry.timestamp}
                   </p>
                 </div>
-                <StatusPill status={activeEntry.status === "ERROR" ? "ESCALATED" : "AGREED"} />
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(activeEntry.severity)}`}
+                >
+                  {activeEntry.severity}
+                </span>
               </div>
 
               <div className="p-4 rounded-lg bg-[#F9FAFB]">
@@ -234,10 +313,10 @@ export default function BrandAuditPage() {
 
               <div className="pt-4 border-t border-[#EAECEF]">
                 <p className="text-[11px] font-medium text-[#526075] uppercase mb-1.5">
-                  Hash Kriptografis
+                  ID Log
                 </p>
-                <code className="block px-3 py-2 rounded-md bg-[#F9FAFB] text-[12px] font-mono text-[#111827]">
-                  {activeEntry.hash}
+                <code className="block px-3 py-2 rounded-md bg-[#F9FAFB] text-[12px] font-mono text-[#111827] break-all">
+                  {activeEntry.id}
                 </code>
               </div>
             </div>

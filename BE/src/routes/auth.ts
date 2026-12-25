@@ -73,10 +73,14 @@ function setAuthCookie(res: Response, token: string, remember: boolean) {
 }
 
 const registerSchema = z.object({
-  fullName: z.string().trim().min(2, "Nama lengkap minimal 2 karakter").max(120),
-  brandName: z.string().trim().min(2, "Nama brand/agensi minimal 2 karakter").max(160),
-  email: z.string().trim().toLowerCase().email("Format email tidak valid").max(255),
-  password: z.string().min(6, "Kata sandi minimal 6 karakter").max(128),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Nama lengkap minimal 2 karakter")
+    .max(120, "Nama lengkap maksimal 120 karakter"),
+  brandName: z.string().trim().min(2, "Nama brand/agensi minimal 2 karakter").max(160, "Nama brand/agensi maksimal 160 karakter"),
+  email: z.string().trim().toLowerCase().email("Format email tidak valid").max(255, "Email maksimal 255 karakter"),
+  password: z.string().min(6, "Kata sandi minimal 6 karakter").max(128, "Kata sandi maksimal 128 karakter"),
 });
 
 const loginSchema = z.object({
@@ -121,6 +125,11 @@ router.post("/register", async (req: Request, res: Response) => {
     setAuthCookie(res, token, true);
     res.status(201).json({ token, user: serializeUser(user) });
   } catch (err) {
+    const pgErr = err as { code?: string };
+    if (pgErr.code === "23505") {
+      res.status(409).json({ error: "Email sudah terdaftar. Silakan masuk." });
+      return;
+    }
     console.error("Register error:", err);
     res.status(500).json({ error: "Terjadi kesalahan saat mendaftarkan akun." });
   }
@@ -217,35 +226,40 @@ async function sendResetEmailViaResend(to: string, code: string): Promise<boolea
   if (!apiKey) return false;
 
   const fromAddress = process.env.RESEND_FROM || "Limetra <onboarding@resend.dev>";
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: fromAddress,
-      to: [to],
-      subject: "Kode Verifikasi Reset Kata Sandi Limetra",
-      html: `
-        <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
-          <h2 style="margin-bottom: 8px;">Reset Kata Sandi Limetra</h2>
-          <p style="color: #475569; font-size: 14px;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda. Kode berlaku selama 15 menit.</p>
-          <div style="margin: 20px 0; padding: 14px 20px; border-radius: 12px; background: #F5F3FF; font-size: 28px; font-weight: 700; letter-spacing: 8px; text-align: center; color: #6D28D9;">
-            ${code}
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [to],
+        subject: "Kode Verifikasi Reset Kata Sandi Limetra",
+        html: `
+          <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+            <h2 style="margin-bottom: 8px;">Reset Kata Sandi Limetra</h2>
+            <p style="color: #475569; font-size: 14px;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda. Kode berlaku selama 15 menit.</p>
+            <div style="margin: 20px 0; padding: 14px 20px; border-radius: 12px; background: #F5F3FF; font-size: 28px; font-weight: 700; letter-spacing: 8px; text-align: center; color: #6D28D9;">
+              ${code}
+            </div>
+            <p style="color: #64748B; font-size: 12px;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
           </div>
-          <p style="color: #64748B; font-size: 12px;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
-        </div>
-      `,
-    }),
-  });
+        `,
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    console.error("Resend email failed:", res.status, errText);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error("Resend email failed:", res.status, errText);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("Resend email request error:", err);
     return false;
   }
-  return true;
 }
 
 router.post("/forgot-password", async (req: Request, res: Response) => {
@@ -256,52 +270,54 @@ router.post("/forgot-password", async (req: Request, res: Response) => {
   }
 
   const { email } = parsed.data;
+  const genericResponse = {
+    message: "Jika email terdaftar, kode verifikasi 6 digit telah dikirim.",
+  };
+
   try {
     const userRes = await pool.query("SELECT id, email FROM users WHERE email = $1", [email]);
     const user = userRes.rows[0];
 
-    // Generic message so account existence isn't leaked in production
+    // Generic message so account existence isn't leaked
     if (!user) {
-      res.status(200).json({
-        message: "Jika email terdaftar, kode verifikasi 6 digit telah dikirim.",
-      });
+      res.status(200).json(genericResponse);
       return;
     }
 
     const code = String(crypto.randomInt(100000, 1000000));
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-    await pool.query("UPDATE password_reset_codes SET used = TRUE WHERE user_id = $1 AND used = FALSE", [user.id]);
-    await pool.query(
+    // Insert the new code first; old codes stay active until the new code is delivered.
+    const inserted = await pool.query(
       `INSERT INTO password_reset_codes (user_id, email, code, expires_at)
-       VALUES ($1, $2, $3, $4)`,
+       VALUES ($1, $2, $3, $4)
+       RETURNING id`,
       [user.id, email, code, expiresAt]
     );
+    const newCodeId = inserted.rows[0]?.id as string | undefined;
 
     const emailSent = await sendResetEmailViaResend(email, code);
     if (!emailSent) {
-      if (process.env.NODE_ENV === "production") {
-        res.status(503).json({
-          error: "Layanan email verifikasi belum dikonfigurasi. Hubungi administrator.",
-        });
-        return;
-      }
       console.warn(
-        `[Limetra] RESEND_API_KEY belum dikonfigurasi. Email verifikasi untuk ${email} tidak terkirim.`
+        `[Limetra] Email verifikasi reset kata sandi gagal dikirim untuk ${email}. Periksa konfigurasi RESEND_API_KEY.`
       );
-      res.status(503).json({
-        error: "Layanan email belum dikonfigurasi. Isi RESEND_API_KEY di BE/.env untuk mengirim kode verifikasi.",
-      });
-      return;
+      // New code was never delivered; discard it so old codes remain usable.
+      if (newCodeId) {
+        await pool.query("DELETE FROM password_reset_codes WHERE id = $1", [newCodeId]).catch(() => undefined);
+      }
+    } else {
+      // Only deactivate older codes after the new code is successfully sent.
+      await pool.query(
+        "UPDATE password_reset_codes SET used = TRUE WHERE user_id = $1 AND used = FALSE AND id <> $2",
+        [user.id, newCodeId]
+      );
     }
 
-    res.status(200).json({
-      message: "Kode verifikasi 6 digit telah dikirim ke email Anda.",
-      emailSent: true,
-    });
+    // Always return the same response regardless of account existence or delivery status.
+    res.status(200).json(genericResponse);
   } catch (err) {
     console.error("Forgot password error:", err);
-    res.status(500).json({ error: "Gagal mengirim kode verifikasi." });
+    res.status(500).json({ error: "Gagal memproses permintaan reset kata sandi." });
   }
 });
 

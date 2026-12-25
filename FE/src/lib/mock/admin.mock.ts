@@ -67,13 +67,15 @@ export interface AdminGlobalAuditEntry {
 export interface AdminMasterKolItem {
   id: string;
   handle: string;
-  platform: "TikTok / IG" | "TikTok" | "Instagram";
-  avgViews: number;
-  engagementRate: number;
-  benchmarkCpeIdr: number;
-  consistencyPct: number;
+  niche: string;
+  publicAvgEngagement: number;
+  referenceRate: number;
+  maxLimit: number;
+  createdAt?: string;
   calibrationStatus: "TERKALIBRASI" | "ANOMALI ER";
-  recentSessions: {
+  benchmarkCpeIdr?: number;
+  consistencyPct?: number;
+  recentSessions?: {
     campaign: string;
     cpeIdr: number;
   }[];
@@ -219,44 +221,6 @@ export const ADMIN_RUNTIME_ACTIVITIES: AdminRuntimeActivity[] = [
   },
 ];
 
-export const ADMIN_KILLSWITCH_CAMPAIGNS: AdminCampaignKillSwitch[] = [
-  {
-    id: "ks-01",
-    campaignName: "Campaign Aktif 01",
-    activeSessions: 12,
-    running: true,
-    statusNote: "Engine Normal",
-  },
-  {
-    id: "ks-02",
-    campaignName: "Campaign Aktif 02",
-    activeSessions: 9,
-    running: true,
-    statusNote: "Engine Normal",
-  },
-  {
-    id: "ks-03",
-    campaignName: "Campaign Aktif 03",
-    activeSessions: 14,
-    running: true,
-    statusNote: "Engine Normal",
-  },
-  {
-    id: "ks-04",
-    campaignName: "Campaign Aktif 04",
-    activeSessions: 7,
-    running: false,
-    statusNote: "Dijeda Sementara (Manual)",
-  },
-  {
-    id: "ks-05",
-    campaignName: "Campaign Aktif 05",
-    activeSessions: 6,
-    running: true,
-    statusNote: "Engine Normal",
-  },
-];
-
 export const ADMIN_KILLSWITCH_HISTORY: AdminKillSwitchHistory[] = [
   {
     id: "ksh-1",
@@ -385,99 +349,6 @@ export const ADMIN_GLOBAL_AUDIT_LOGS: AdminGlobalAuditEntry[] = [
     hash: "sha256: 1d4a...73c8",
     isolationMessage:
       "Penawaran awal dihitung dari metrik publik terkalibrasi tanpa mengekspos plafon rahasia.",
-  },
-];
-
-export const ADMIN_MASTER_KOL_LIST: AdminMasterKolItem[] = [
-  {
-    id: "kol-01",
-    handle: "@kreator / KOL-01",
-    platform: "TikTok / IG",
-    avgViews: 34000,
-    engagementRate: 5.8,
-    benchmarkCpeIdr: 494,
-    consistencyPct: 92,
-    calibrationStatus: "TERKALIBRASI",
-    recentSessions: [
-      { campaign: "Campaign Aktif 01", cpeIdr: 494 },
-      { campaign: "Campaign Aktif 02", cpeIdr: 478 },
-      { campaign: "Campaign Aktif 03", cpeIdr: 462 },
-    ],
-  },
-  {
-    id: "kol-02",
-    handle: "@kreator / KOL-02",
-    platform: "TikTok",
-    avgViews: 41200,
-    engagementRate: 6.1,
-    benchmarkCpeIdr: 468,
-    consistencyPct: 95,
-    calibrationStatus: "TERKALIBRASI",
-    recentSessions: [
-      { campaign: "Campaign Aktif 02", cpeIdr: 468 },
-      { campaign: "Campaign Aktif 04", cpeIdr: 455 },
-      { campaign: "Campaign Aktif 01", cpeIdr: 472 },
-    ],
-  },
-  {
-    id: "kol-03",
-    handle: "@kreator / KOL-03",
-    platform: "Instagram",
-    avgViews: 28500,
-    engagementRate: 5.4,
-    benchmarkCpeIdr: 445,
-    consistencyPct: 89,
-    calibrationStatus: "TERKALIBRASI",
-    recentSessions: [
-      { campaign: "Campaign Aktif 03", cpeIdr: 445 },
-      { campaign: "Campaign Aktif 05", cpeIdr: 452 },
-      { campaign: "Campaign Aktif 01", cpeIdr: 460 },
-    ],
-  },
-  {
-    id: "kol-04",
-    handle: "@kreator / KOL-04",
-    platform: "TikTok",
-    avgViews: 19800,
-    engagementRate: 11.4,
-    benchmarkCpeIdr: 590,
-    consistencyPct: 61,
-    calibrationStatus: "ANOMALI ER",
-    recentSessions: [
-      { campaign: "Campaign Aktif 03", cpeIdr: 590 },
-      { campaign: "Campaign Aktif 04", cpeIdr: 575 },
-      { campaign: "Campaign Aktif 02", cpeIdr: 560 },
-    ],
-  },
-  {
-    id: "kol-05",
-    handle: "@kreator / KOL-05",
-    platform: "TikTok / IG",
-    avgViews: 37600,
-    engagementRate: 5.6,
-    benchmarkCpeIdr: 480,
-    consistencyPct: 91,
-    calibrationStatus: "TERKALIBRASI",
-    recentSessions: [
-      { campaign: "Campaign Aktif 05", cpeIdr: 480 },
-      { campaign: "Campaign Aktif 01", cpeIdr: 474 },
-      { campaign: "Campaign Aktif 02", cpeIdr: 469 },
-    ],
-  },
-  {
-    id: "kol-06",
-    handle: "@kreator / KOL-06",
-    platform: "Instagram",
-    avgViews: 52400,
-    engagementRate: 4.9,
-    benchmarkCpeIdr: 460,
-    consistencyPct: 94,
-    calibrationStatus: "TERKALIBRASI",
-    recentSessions: [
-      { campaign: "Campaign Aktif 01", cpeIdr: 460 },
-      { campaign: "Campaign Aktif 04", cpeIdr: 454 },
-      { campaign: "Campaign Aktif 05", cpeIdr: 449 },
-    ],
   },
 ];
 

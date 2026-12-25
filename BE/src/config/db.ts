@@ -70,6 +70,7 @@ export async function initDatabase(): Promise<void> {
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS notify_hitl BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS notify_escalation BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS auto_pdf_draft BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS manual_takeover_active BOOLEAN NOT NULL DEFAULT FALSE;
 
     CREATE TABLE IF NOT EXISTS negotiations (
       id VARCHAR(40) PRIMARY KEY,
@@ -88,6 +89,11 @@ export async function initDatabase(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS deliverables JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS brief TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS negotiations_campaign_creator_handle_key
+      ON negotiations (campaign_id, creator_handle);
 
     CREATE TABLE IF NOT EXISTS negotiation_messages (
       id VARCHAR(40) PRIMARY KEY,

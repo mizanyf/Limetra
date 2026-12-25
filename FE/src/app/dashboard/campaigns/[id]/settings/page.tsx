@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-react";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 
 interface TeamMember {
   id: string;
@@ -21,12 +21,14 @@ function DeleteCampaignModal({
   campaignName,
   onConfirm,
   deleting,
+  error,
 }: {
   open: boolean;
   onClose: () => void;
   campaignName: string;
   onConfirm: () => void;
   deleting: boolean;
+  error: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -49,7 +51,7 @@ function DeleteCampaignModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-5"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-5"
       >
         <div className="flex items-start gap-4">
           <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
@@ -73,12 +75,21 @@ function DeleteCampaignModal({
           </div>
         </div>
 
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12.5px] font-medium text-[#BE123C]"
+          >
+            {error}
+          </p>
+        ) : null}
+
         <div className="flex items-center justify-end gap-2.5 pt-2">
           <button
             type="button"
             onClick={onClose}
             disabled={deleting}
-            className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60"
+            className="min-h-[44px] px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             Batal
           </button>
@@ -86,7 +97,7 @@ function DeleteCampaignModal({
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="h-10 px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60 inline-flex items-center gap-2"
+            className="min-h-[44px] px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2"
           >
             {deleting ? (
               <>
@@ -108,7 +119,8 @@ function DeleteCampaignModal({
 
 export default function BrandSettingsPage() {
   const router = useRouter();
-  const { campaignId, currentCampaign, deleteCampaign } = useBrandPortal();
+  const { campaignId, currentCampaign, deleteCampaign, refreshCampaign } =
+    useBrandPortal();
   
   const [campaignName, setCampaignName] = useState("");
   const [platformScope, setPlatformScope] = useState("TikTok & Instagram");
@@ -123,8 +135,11 @@ export default function BrandSettingsPage() {
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [loadingTeam, setLoadingTeam] = useState(true);
+  const [teamError, setTeamError] = useState("");
+  const [teamReloadKey, setTeamReloadKey] = useState(0);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
 
   // Sync campaign fields from context
@@ -150,7 +165,11 @@ export default function BrandSettingsPage() {
 
   // Fetch team members
   useEffect(() => {
+    let active = true;
     async function fetchTeamMembers() {
+      setLoadingTeam(true);
+      setTeamError("");
+
       if (campaignId === "new" || campaignId === "demo") {
         setTeamMembers([]);
         setLoadingTeam(false);
@@ -161,25 +180,46 @@ export default function BrandSettingsPage() {
         const res = await apiFetch(
           `/api/campaigns/${encodeURIComponent(campaignId)}/team-members`
         );
+        if (!active) return;
 
-        if (res.ok) {
-          const data = await res.json();
-          setTeamMembers(Array.isArray(data.members) ? data.members : []);
-        } else {
-          setTeamMembers([]);
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          setLoadingTeam(false);
+          return;
         }
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setTeamMembers([]);
+          setTeamError(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal memuat daftar tim."
+          );
+          return;
+        }
+
+        const data = await res.json().catch(() => ({}));
+        setTeamMembers(Array.isArray(data.members) ? data.members : []);
       } catch (err) {
+        if (!active) return;
         console.error("Failed to fetch team members:", err);
         setTeamMembers([]);
+        setTeamError("Tidak dapat terhubung ke server.");
       } finally {
-        setLoadingTeam(false);
+        if (active) setLoadingTeam(false);
       }
     }
 
     fetchTeamMembers();
-  }, [campaignId]);
+    return () => {
+      active = false;
+    };
+  }, [campaignId, router, teamReloadKey]);
 
   async function handleSave() {
+    if (saving) return;
     setSaving(true);
     setSaveError("");
     setSaved(false);
@@ -200,13 +240,20 @@ export default function BrandSettingsPage() {
         }
       );
 
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
+        setSaveError("Sesi Anda telah berakhir. Silakan masuk kembali.");
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setSaved(true);
-        // Refresh campaign list to update sidebar dropdown
-        window.location.reload();
+        // Refetch campaign data so sidebar dropdown & current campaign state stay in sync
+        refreshCampaign();
         setTimeout(() => setSaved(false), 3000);
       } else {
-        const data = await res.json();
         setSaveError(data.error || "Gagal menyimpan pengaturan.");
       }
     } catch (err) {
@@ -217,12 +264,14 @@ export default function BrandSettingsPage() {
   }
 
   async function handleDeleteCampaign() {
+    if (deleting) return;
+    setDeleteError("");
     setDeleting(true);
     
     const result = await deleteCampaign(campaignId);
     
     if (!result.ok) {
-      alert(result.error);
+      setDeleteError(result.error);
       setDeleting(false);
       return;
     }
@@ -366,19 +415,28 @@ export default function BrandSettingsPage() {
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#F1F3F7]">
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-[#F1F3F7]">
               {saved ? (
                 <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#047857]">
                   <Check className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   Preferensi disimpan
                 </span>
               ) : null}
+              {saveError ? (
+                <span
+                  role="alert"
+                  className="text-[12.5px] font-medium text-[#BE123C]"
+                >
+                  {saveError}
+                </span>
+              ) : null}
               <button
                 type="button"
                 onClick={handleSave}
-                className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+                disabled={saving}
+                className="min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Simpan Pengaturan
+                {saving ? "Menyimpan..." : "Simpan Pengaturan"}
               </button>
             </div>
           </section>
@@ -409,8 +467,12 @@ export default function BrandSettingsPage() {
 
               <button
                 type="button"
-                onClick={() => setDeleteModalOpen(true)}
-                className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] border-2 border-rose-300 bg-white text-[13px] font-semibold text-[#BE123C] hover:bg-rose-50 transition-colors"
+                onClick={() => {
+                  setDeleteError("");
+                  setDeleteModalOpen(true);
+                }}
+                disabled={deleting}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-[10px] border-2 border-rose-300 bg-white text-[13px] font-semibold text-[#BE123C] hover:bg-rose-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
                 <span>Hapus Kampanye</span>
@@ -434,6 +496,20 @@ export default function BrandSettingsPage() {
             {loadingTeam ? (
               <li className="py-3.5 text-[12.5px] text-[#526075]">
                 Memuat daftar tim...
+              </li>
+            ) : teamError ? (
+              <li
+                role="alert"
+                className="py-3.5 text-[12.5px] text-[#BE123C] space-y-2"
+              >
+                <p>{teamError}</p>
+                <button
+                  type="button"
+                  onClick={() => setTeamReloadKey((key) => key + 1)}
+                  className="inline-flex items-center min-h-[44px] font-semibold text-[#5B21B6] hover:underline"
+                >
+                  Coba Lagi
+                </button>
               </li>
             ) : teamMembers.length === 0 ? (
               <li className="py-3.5 text-[12.5px] text-[#526075]">
@@ -478,10 +554,14 @@ export default function BrandSettingsPage() {
 
       <DeleteCampaignModal
         open={deleteModalOpen}
-        onClose={() => setDeleteModalOpen(false)}
+        onClose={() => {
+          setDeleteModalOpen(false);
+          setDeleteError("");
+        }}
         campaignName={campaignName}
         onConfirm={handleDeleteCampaign}
         deleting={deleting}
+        error={deleteError}
       />
     </div>
   );

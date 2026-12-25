@@ -173,6 +173,11 @@ class LimetraFullApiContractTests(unittest.TestCase):
         for forbidden in ["secretCeiling", "targetCpe", "totalBudget", "auditLogs", "12000000"]:
             self.assertNotIn(forbidden, pub_str)
 
+        # KRE-FSM: Creator starts negotiation before sending counter offers
+        s, _, started = req("POST", f"/api/negotiate/{magic_token}/start")
+        self.assertEqual(s, 200)
+        self.assertEqual(started["status"], "NEGOTIATING")
+
         # KRE-04: Counter offer above ceiling -> capped deterministically <= 12,000,000
         s, _, cnt = req(
             "POST",
@@ -257,6 +262,9 @@ class LimetraFullApiContractTests(unittest.TestCase):
         self.assertTrue(ks["killSwitchEnabled"])
 
         _, _, inv2 = req("POST", f"/api/campaigns/{cmp_id}/negotiations", {"creatorHandle": "@bima.qa", "initialAsk": 10000000}, token=token_a)
+        s, _, inv2_start = req("POST", f"/api/negotiate/{inv2['token']}/start")
+        self.assertEqual(s, 200)
+        self.assertEqual(inv2_start["status"], "NEGOTIATING")
         s, _, _ = req("POST", f"/api/negotiate/{inv2['token']}/counter", {"askedAmount": 10000000, "message": "Halo"})
         self.assertEqual(s, 423)
 

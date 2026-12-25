@@ -1,85 +1,162 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatIdr, type ContractStatus } from "@/lib/mock/types";
+import { useRouter } from "next/navigation";
+import {
+  formatIdr,
+  type ContractPreviewData,
+  type ContractStatus,
+} from "@/lib/mock/types";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { ContractPdfPreview } from "@/components/portal/ContractPdfPreview";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { API_BASE } from "@/lib/api";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 
 type ContractFilter = "ALL" | ContractStatus;
 
-interface ContractDoc {
-  id: string;
-  fileName: string;
-  contractCode: string;
-  campaignName: string;
+interface ApiContractItem {
+  negotiationId: string;
   creatorHandle: string;
-  sessionLabel: string;
-  status: ContractStatus;
-  updatedAt: string;
-  finalFeeIdr: number;
-  projectedCpeIdr: number;
-  estimatedViews: number;
-  engagementRate: number;
-  deliverables: Array<{ id: string; label: string; detail: string; quantity: string }>;
-  tradeOffSummary: string[];
-  auditCertificateStatus: "Terverifikasi" | "Menunggu Persetujuan" | "Terkunci";
-  auditHash: string;
-  approvedBy?: string;
-  approvedAt?: string;
+  agreedAmount: number;
+  publicAvgEngagement?: number;
+  tradeOffApplied?: string | null;
+  approvedAt?: string | null;
+  contractPdfUrl?: string;
+}
+
+interface CampaignDetailResponse {
+  campaign?: {
+    title?: string;
+    deliverables?: unknown;
+    usageRightsDays?: number;
+  };
+}
+
+function formatApprovedAt(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date.toLocaleString("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 export default function BrandContractsPage() {
+  const router = useRouter();
   const { searchQuery, campaignId } = useBrandPortal();
   const [filter, setFilter] = useState<ContractFilter>("ALL");
-  const [contracts, setContracts] = useState<ContractDoc[]>([]);
+  const [contracts, setContracts] = useState<ContractPreviewData[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
     async function loadContracts() {
+      setLoading(true);
+      setError("");
       try {
-        const res = await fetch(`${API_BASE}/api/campaigns/${encodeURIComponent(campaignId)}/contracts`, {
-          credentials: "include"
-        });
-        if (!res.ok) {
+        const [campaignRes, contractsRes] = await Promise.all([
+          apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
+            signal,
+          }),
+          apiFetch(
+            `/api/campaigns/${encodeURIComponent(campaignId)}/contracts`,
+            { signal }
+          ),
+        ]);
+
+        if (signal.aborted) return;
+
+        if (campaignRes.status === 401 || contractsRes.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
+
+        if (!campaignRes.ok || !contractsRes.ok) {
+          setError("Tidak dapat terhubung ke server. Coba lagi.");
           setLoading(false);
           return;
         }
-        const data = await res.json();
-        const mapped = data.contracts.map((c: any) => ({
-          id: c.negotiationId,
-          fileName: `contract-${c.negotiationId}.pdf`,
-          contractCode: `LMT-${c.negotiationId.slice(0, 8).toUpperCase()}`,
-          campaignName: "Kampanye " + campaignId,
-          creatorHandle: c.creatorHandle,
-          sessionLabel: `Sesi ${c.creatorHandle}`,
-          status: "AGREED" as ContractStatus,
-          updatedAt: new Date(c.approvedAt).toLocaleDateString('id-ID'),
-          finalFeeIdr: c.agreedAmount,
-          projectedCpeIdr: 15000,
-          estimatedViews: 25000,
-          engagementRate: 5.5,
-          deliverables: [
-            { id: "d1", label: "1 Video TikTok", detail: "Durasi 45-60 detik", quantity: "1" },
-            { id: "d2", label: "Instagram Story", detail: "24 jam tayang", quantity: "3" }
-          ],
-          tradeOffSummary: c.tradeOffApplied ? [c.tradeOffApplied] : [],
-          auditCertificateStatus: "Terverifikasi" as const,
-          auditHash: `0x${c.negotiationId.slice(0, 16)}`,
-          approvedBy: "Brand Manager",
-          approvedAt: new Date(c.approvedAt).toLocaleDateString('id-ID'),
-        }));
+
+        const campaignData = (await campaignRes.json()) as CampaignDetailResponse;
+        const contractsData = await contractsRes.json();
+        if (signal.aborted) return;
+
+        const campaign = campaignData.campaign;
+        const campaignName =
+          typeof campaign?.title === "string" && campaign.title.trim()
+            ? campaign.title
+            : "Kampanye";
+        const deliverables = Array.isArray(campaign?.deliverables)
+          ? campaign.deliverables.filter(
+              (item): item is string =>
+                typeof item === "string" && item.trim().length > 0
+            )
+          : [];
+        const usageRightsDays =
+          typeof campaign?.usageRightsDays === "number"
+            ? campaign.usageRightsDays
+            : undefined;
+
+        const items: ApiContractItem[] = Array.isArray(contractsData?.contracts)
+          ? contractsData.contracts
+          : [];
+
+        const mapped: ContractPreviewData[] = items.map((c) => {
+          const agreedAmount = Number(c.agreedAmount) || 0;
+          const publicAvgEngagement = Number(c.publicAvgEngagement) || 0;
+          const projectedCpeIdr =
+            publicAvgEngagement > 0
+              ? Math.round(agreedAmount / publicAvgEngagement)
+              : 0;
+          const approvedAt = formatApprovedAt(c.approvedAt);
+          return {
+            id: c.negotiationId,
+            fileName: `limetra-contract-${c.negotiationId}.pdf`,
+            campaignName,
+            creatorHandle: c.creatorHandle,
+            sessionLabel: `Sesi ${c.creatorHandle}`,
+            status: "AGREED",
+            finalFeeIdr: agreedAmount,
+            projectedCpeIdr,
+            publicAvgEngagement,
+            usageRightsDays,
+            deliverables,
+            tradeOffSummary: c.tradeOffApplied ? [c.tradeOffApplied] : [],
+            approvedAt,
+            contractPdfUrl:
+              typeof c.contractPdfUrl === "string" && c.contractPdfUrl
+                ? c.contractPdfUrl
+                : `/api/negotiations/${encodeURIComponent(c.negotiationId)}/contract/pdf`,
+          };
+        });
+
         setContracts(mapped);
-        if (mapped.length > 0) setSelectedId(mapped[0].id);
+        setSelectedId((prev) =>
+          mapped.some((c) => c.id === prev) ? prev : (mapped[0]?.id ?? "")
+        );
         setLoading(false);
-      } catch {
+      } catch (err: unknown) {
+        if (
+          signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setError("Tidak dapat terhubung ke server. Coba lagi.");
         setLoading(false);
       }
     }
+
     loadContracts();
-  }, [campaignId]);
+    return () => controller.abort();
+  }, [campaignId, reloadKey, router]);
 
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = contracts.filter((item) => {
@@ -87,17 +164,46 @@ export default function BrandContractsPage() {
     if (!normalized) return true;
     return (
       item.sessionLabel.toLowerCase().includes(normalized) ||
-      item.contractCode.toLowerCase().includes(normalized) ||
+      item.id.toLowerCase().includes(normalized) ||
       item.fileName.toLowerCase().includes(normalized)
     );
   });
 
-  const activeContract = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+  const activeContract =
+    filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
   if (loading) {
     return (
       <div className="space-y-6">
         <div className="text-center py-12 text-slate-600">Memuat kontrak...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
+            Kontrak PDF & Ringkasan Verifikasi
+          </h1>
+        </div>
+        <div
+          role="alert"
+          className="rounded-[14px] border border-[#FECDD3] bg-[#FFF1F2] p-8 text-center space-y-3"
+        >
+          <p className="text-[15px] font-semibold text-[#111827]">
+            Tidak dapat terhubung ke server
+          </p>
+          <p className="text-[13px] text-[#526075]">{error}</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Coba Lagi
+          </button>
+        </div>
       </div>
     );
   }
@@ -150,7 +256,9 @@ export default function BrandContractsPage() {
           <div className="divide-y divide-[#F1F3F7]">
             {filtered.length === 0 ? (
               <div className="p-8 text-center text-[13px] text-[#526075]">
-                Tidak ada dokumen kontrak yang cocok dengan filter saat ini.
+                {contracts.length === 0
+                  ? "Belum ada kontrak yang disetujui untuk kampanye ini."
+                  : "Tidak ada dokumen kontrak yang cocok dengan filter saat ini."}
               </div>
             ) : (
               filtered.map((doc) => {
@@ -173,10 +281,10 @@ export default function BrandContractsPage() {
                       <StatusPill status={doc.status} />
                     </div>
                     <p className="text-[12.5px] text-[#374151] mt-1.5 tabular-nums">
-                      {doc.contractCode}, {formatIdr(doc.finalFeeIdr)}
+                      {doc.id}, {formatIdr(doc.finalFeeIdr)}
                     </p>
                     <p className="text-[11.5px] text-[#526075] mt-1 tabular-nums">
-                      Sertifikat: {doc.auditCertificateStatus} ({doc.updatedAt})
+                      Disetujui: {doc.approvedAt ?? "—"}
                     </p>
                   </button>
                 );

@@ -45,7 +45,7 @@ export interface BrandHitlQueueItem {
   finalOfferIdr: number;
   projectedCpeIdr: number;
   estimatedViews: number;
-  engagementRate: number;
+  engagementRate: number | null;
   tradeOffAgreed: string;
   preLlmClean: boolean;
   ceilingSafe: boolean;
@@ -63,6 +63,7 @@ export interface BrandTradeOffRule {
   weightLabel: string;
   description: string;
   enabled: boolean;
+  cashAdjustment?: number;
 }
 
 export interface BrandTraceStep {
@@ -312,7 +313,7 @@ export const BRAND_HITL_QUEUE: BrandHitlQueueItem[] = [
 export const BRAND_AGENT_BRAIN_DEFAULTS = {
   secretCeilingIdr: 2250000,
   targetMaxCpeIdr: 500,
-  escalationThresholdPct: 12,
+  escalationThresholdPct: 135,
   manualTakeoverActive: false,
 };
 

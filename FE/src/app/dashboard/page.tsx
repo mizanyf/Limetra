@@ -15,6 +15,7 @@ function CreateCampaignModal({
   onClose: () => void;
   onSuccess: (campaignId: string) => void;
 }) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [totalBudget, setTotalBudget] = useState("25000000");
   const [secretCeiling, setSecretCeiling] = useState("2500000");
@@ -25,11 +26,11 @@ function CreateCampaignModal({
   useEffect(() => {
     if (!open) return;
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     }
     document.addEventListener("keydown", handleEsc);
     return () => document.removeEventListener("keydown", handleEsc);
-  }, [open, onClose]);
+  }, [open, onClose, submitting]);
 
   if (!open) return null;
 
@@ -53,34 +54,41 @@ function CreateCampaignModal({
 
     setSubmitting(true);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: trimmed,
-            totalBudget: total,
-            secretCeiling: ceiling,
-            targetCpe: cpe,
-          }),
-        }
-      );
+      const res = await apiFetch("/api/campaigns", {
+        method: "POST",
+        body: JSON.stringify({
+          title: trimmed,
+          totalBudget: total,
+          secretCeiling: ceiling,
+          targetCpe: cpe,
+        }),
+      });
 
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error || "Gagal membuat kampanye.");
+      if (res.status === 401) {
+        clearStoredToken();
+        router.replace("/masuk");
         setSubmitting(false);
         return;
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.campaign?.id) {
+        setError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : res.status >= 500
+              ? "Tidak dapat terhubung ke server. Coba lagi."
+              : "Gagal membuat kampanye."
+        );
+        setSubmitting(false);
+        return;
+      }
+
       setTitle("");
       onClose();
       onSuccess(data.campaign.id);
-    } catch (err) {
-      setError("Terjadi kesalahan jaringan.");
+    } catch {
+      setError("Tidak dapat terhubung ke server. Coba lagi.");
       setSubmitting(false);
     }
   }
@@ -91,8 +99,13 @@ function CreateCampaignModal({
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
     >
-      <div className="fixed inset-0 bg-[#090514]/55" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
+      <div
+        className="fixed inset-0 bg-[#090514]/55"
+        onClick={() => {
+          if (!submitting) onClose();
+        }}
+      />
+      <div className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-[#EAECEF] shadow-2xl p-6 space-y-5">
         <div>
           <h2 className="text-[17px] font-semibold text-[#111827]">
             Buat Kampanye Baru
@@ -173,14 +186,15 @@ function CreateCampaignModal({
             <button
               type="button"
               onClick={onClose}
-              className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC]"
+              disabled={submitting}
+              className="min-h-[44px] px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60 disabled:cursor-not-allowed"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="h-10 px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60"
+              className="min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submitting ? "Menyimpan..." : "Simpan Kampanye"}
             </button>
@@ -195,18 +209,31 @@ function DashboardEmptyState() {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   async function handleLogout() {
+    if (loggingOut) return;
     setLoggingOut(true);
+    setLogoutError("");
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const res = await apiFetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok && res.status !== 401) {
+        const data = await res.json().catch(() => ({}));
+        setLogoutError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "Gagal keluar dari akun. Coba lagi."
+        );
+        return;
+      }
     } catch {
-      // Tetap bersihkan sesi lokal jika request gagal
+      setLogoutError("Tidak dapat terhubung ke server. Coba lagi.");
+      return;
     } finally {
-      clearStoredToken();
       setLoggingOut(false);
-      router.push("/masuk");
     }
+    clearStoredToken();
+    router.push("/masuk");
   }
 
   return (
@@ -236,15 +263,20 @@ function DashboardEmptyState() {
           <span>Buat Kampanye</span>
         </button>
         
-        <div className="mt-5">
+        <div className="mt-5 space-y-2">
           <button
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="inline-flex items-center gap-1.5 text-[13px] text-[#64748B] hover:text-[#BE123C] transition-colors disabled:opacity-60"
+            className="inline-flex items-center justify-center min-h-[44px] px-2 text-[13px] text-[#64748B] hover:text-[#BE123C] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <span>{loggingOut ? "Keluar..." : "Keluar dari akun"}</span>
           </button>
+          {logoutError ? (
+            <p role="alert" className="text-[12.5px] font-medium text-[#BE123C]">
+              {logoutError}
+            </p>
+          ) : null}
         </div>
       </div>
       <CreateCampaignModal
@@ -260,20 +292,42 @@ export default function DashboardRedirectPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [noCampaigns, setNoCampaigns] = useState(false);
+  const [error, setError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    let active = true;
+
     async function redirectToFirstCampaign() {
+      setLoading(true);
+      setError("");
+      setNoCampaigns(false);
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns`,
-          { credentials: "include" }
-        );
-        if (!res.ok) {
+        const res = await apiFetch("/api/campaigns");
+        if (!active) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
           router.replace("/masuk");
           return;
         }
-        const data = await res.json();
-        const validCampaigns = Array.isArray(data.campaigns)
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          setError(
+            res.status >= 500
+              ? "Tidak dapat terhubung ke server. Coba lagi."
+              : typeof data?.error === "string" && data.error
+                ? data.error
+                : "Gagal memuat kampanye."
+          );
+          setLoading(false);
+          return;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+        const validCampaigns = Array.isArray(data?.campaigns)
           ? data.campaigns.filter(
               (c: { id?: string }) => c.id && c.id !== "demo" && c.id !== "new"
             )
@@ -283,22 +337,49 @@ export default function DashboardRedirectPage() {
             `/dashboard/campaigns/${encodeURIComponent(validCampaigns[0].id)}`
           );
           return;
-        } else {
-          setNoCampaigns(true);
-          setLoading(false);
         }
-      } catch (err) {
-        console.error('Dashboard redirect error:', err);
-        router.replace("/masuk");
+        setNoCampaigns(true);
+        setLoading(false);
+      } catch {
+        if (!active) return;
+        setError("Tidak dapat terhubung ke server. Coba lagi.");
+        setLoading(false);
       }
     }
+
     redirectToFirstCampaign();
-  }, [router]);
+    return () => {
+      active = false;
+    };
+  }, [router, retryKey]);
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F8FB]">
         <p className="text-slate-600">Memuat kampanye...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FB] px-6">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-2xl border border-[#FECDD3] bg-white p-8 text-center space-y-4 shadow-sm"
+        >
+          <h1 className="text-[18px] font-semibold text-[#111827]">
+            Tidak dapat terhubung ke server
+          </h1>
+          <p className="text-[13px] text-[#526075] leading-relaxed">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryKey((key) => key + 1)}
+            className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors"
+          >
+            Coba Lagi
+          </button>
+        </div>
       </div>
     );
   }

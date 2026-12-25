@@ -5,7 +5,7 @@ import Link from 'next/link';
 import gsap from 'gsap';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 type Step = 'request' | 'verify' | 'done';
 
@@ -40,21 +40,28 @@ export default function ForgotPasswordClient() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+      const res = await apiFetch('/api/auth/forgot-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal mengirim kode verifikasi.');
+        setErrorMsg(
+          res.status === 400 && typeof data.error === 'string' && data.error
+            ? data.error
+            : 'Gagal mengirim kode verifikasi. Silakan coba lagi.',
+        );
         return;
       }
 
-      setInfoMsg(data.message || 'Kode verifikasi 6 digit telah dikirim ke email Anda.');
+      setInfoMsg(
+        typeof data.message === 'string' && data.message
+          ? data.message
+          : 'Jika email terdaftar, kode verifikasi 6 digit telah dikirim.',
+      );
       setStep('verify');
     } catch {
-      setErrorMsg('Tidak dapat terhubung ke server backend.');
+      setErrorMsg('Tidak dapat terhubung ke server. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -71,12 +78,11 @@ export default function ForgotPasswordClient() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+      const res = await apiFetch('/api/auth/reset-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, code, newPassword }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal memperbarui kata sandi.');
         return;
@@ -84,7 +90,7 @@ export default function ForgotPasswordClient() {
 
       setStep('done');
     } catch {
-      setErrorMsg('Tidak dapat terhubung ke server backend.');
+      setErrorMsg('Tidak dapat terhubung ke server. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -147,7 +153,7 @@ export default function ForgotPasswordClient() {
         <div ref={panelRef} className="mx-auto w-full max-w-[400px]">
           <Link
             href="/masuk"
-            className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-[#090514]"
+            className="mb-4 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-[#090514]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Kembali ke halaman masuk</span>
@@ -257,7 +263,7 @@ export default function ForgotPasswordClient() {
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                      className="text-slate-400 hover:text-slate-700"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center -my-2 -mr-2 rounded-lg text-slate-400 hover:text-slate-700"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -303,7 +309,7 @@ export default function ForgotPasswordClient() {
                     setStep('request');
                     setErrorMsg(null);
                   }}
-                  className="w-full cursor-pointer py-1 text-center text-xs font-medium text-slate-500 hover:text-[#090514]"
+                  className="flex min-h-[44px] w-full cursor-pointer items-center justify-center py-2 text-center text-xs font-medium text-slate-500 hover:text-[#090514]"
                 >
                   Ganti email atau kirim ulang kode
                 </button>

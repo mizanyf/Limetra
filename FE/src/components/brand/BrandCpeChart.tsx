@@ -45,20 +45,15 @@ function CustomCpeTooltip({
 
 export function BrandCpeChart() {
   const { cpeTrend, kpis } = useBrandPortal();
-  
-  // Use data from API, fallback to single point if empty
-  const chartData = cpeTrend.length > 0 
-    ? cpeTrend 
-    : kpis 
-      ? [{ week: "Min 1", projectedCpe: kpis.targetCpe, targetCpe: kpis.targetCpe }]
-      : [{ week: "Min 1", projectedCpe: 500, targetCpe: 500 }];
 
-  const targetCpe = kpis?.targetCpe || 500;
+  const chartData = cpeTrend;
+  const hasTrendData = chartData.length > 0;
+  const targetCpe = kpis?.targetCpe ?? chartData[0]?.targetCpe ?? 500;
 
   // Calculate Y-axis domain based on data
-  const allValues = chartData.map(d => d.projectedCpe);
-  const minValue = Math.min(...allValues, targetCpe);
-  const maxValue = Math.max(...allValues, targetCpe);
+  const allValues = chartData.map((d) => d.projectedCpe);
+  const minValue = hasTrendData ? Math.min(...allValues, targetCpe) : targetCpe;
+  const maxValue = hasTrendData ? Math.max(...allValues, targetCpe) : targetCpe;
   const padding = (maxValue - minValue) * 0.2 || 50;
   const yMin = Math.floor((minValue - padding) / 50) * 50;
   const yMax = Math.ceil((maxValue + padding) / 50) * 50;
@@ -71,7 +66,7 @@ export function BrandCpeChart() {
             Tren Biaya per Interaksi (CPE)
           </h2>
           <p className="text-[12px] text-[#526075] mt-0.5">
-            {cpeTrend.length > 0 
+            {hasTrendData
               ? `Rata-rata CPE mingguan terjaga di ${kpis?.avgCpe ? `sekitar ${formatIdr(kpis.avgCpe)}` : 'bawah target'}`
               : 'Belum ada data tren CPE untuk kampanye ini'}
           </p>
@@ -88,6 +83,7 @@ export function BrandCpeChart() {
         </div>
       </div>
 
+      {hasTrendData ? (
       <div className="w-full h-[230px] min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
@@ -163,6 +159,17 @@ export function BrandCpeChart() {
           </AreaChart>
         </ResponsiveContainer>
       </div>
+      ) : (
+        <div className="w-full h-[230px] flex flex-col items-center justify-center text-center gap-1.5">
+          <p className="text-[13px] font-medium text-[#111827]">
+            Belum ada data CPE
+          </p>
+          <p className="text-[12px] text-[#526075] max-w-xs">
+            Tren CPE mingguan akan muncul setelah ada negosiasi yang disetujui
+            pada periode ini.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
+import { AUDIT_LOG_TYPES } from "../config/auditTypes";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 
 const router = Router();
@@ -97,6 +98,14 @@ router.get("/audit-logs", async (req: AuthenticatedRequest, res: Response) => {
   const type = typeof req.query.type === "string" ? req.query.type.toUpperCase() : null;
   const limitRaw = Number(req.query.limit || 50);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.round(limitRaw), 1), 200) : 50;
+
+  if (type && !(AUDIT_LOG_TYPES as readonly string[]).includes(type)) {
+    res.status(400).json({
+      error: "Kategori audit tidak dikenal.",
+      allowedTypes: AUDIT_LOG_TYPES,
+    });
+    return;
+  }
 
   try {
     const conditions: string[] = [];

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Lock, ShieldCheck, UserCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Lock, Save, ShieldCheck, UserCheck } from "lucide-react";
 import { formatIdr } from "@/lib/mock/types";
+import { apiFetch, clearStoredToken } from "@/lib/api";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 interface TraceStep {
@@ -14,6 +16,7 @@ interface TraceStep {
 }
 
 export default function BrandAgentBrainPage() {
+  const router = useRouter();
   const {
     campaignId,
     secretCeilingIdr,
@@ -26,57 +29,135 @@ export default function BrandAgentBrainPage() {
     setManualTakeoverActive,
     tradeOffRules,
     toggleTradeOffRule,
+    saveAgentBrain,
+    savingAgentBrain,
   } = useBrandPortal();
 
   const [trace, setTrace] = useState<TraceStep[]>([]);
   const [traceSessionName, setTraceSessionName] = useState<string>("");
   const [loadingTrace, setLoadingTrace] = useState(true);
+  const [traceError, setTraceError] = useState("");
+  const [traceReloadKey, setTraceReloadKey] = useState(0);
+  const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState("");
 
-  // Fetch latest trace
+  // Fetch latest trace using authenticated apiFetch
   useEffect(() => {
-    async function fetchTrace() {
-      if (campaignId === "new") {
-        setTrace([]);
-        setLoadingTrace(false);
-        return;
-      }
+    const controller = new AbortController();
+    const { signal } = controller;
 
+    if (campaignId === "new" || campaignId === "demo") {
+      setTrace([]);
+      setTraceError("");
+      setLoadingTrace(false);
+      return () => controller.abort();
+    }
+
+    async function fetchTrace() {
       setLoadingTrace(true);
+      setTraceError("");
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns/${encodeURIComponent(campaignId)}/trace/latest`,
-          { credentials: "include" }
+        const res = await apiFetch(
+          `/api/campaigns/${encodeURIComponent(campaignId)}/trace/latest`,
+          { signal }
         );
+        if (signal.aborted) return;
+
+        if (res.status === 401) {
+          clearStoredToken();
+          router.replace("/masuk");
+          return;
+        }
 
         if (res.ok) {
-          const data = await res.json();
-          setTrace(data.trace || []);
-          setTraceSessionName(data.sessionName || "");
+          const data = await res.json().catch(() => null);
+          if (signal.aborted) return;
+          setTrace(Array.isArray(data?.trace) ? data.trace : []);
+          setTraceSessionName(
+            typeof data?.sessionName === "string" ? data.sessionName : ""
+          );
         } else {
           setTrace([]);
+          setTraceSessionName("");
+          setTraceError("Gagal memuat jejak evaluasi terakhir.");
         }
-      } catch (err) {
-        console.error("Failed to fetch trace:", err);
+      } catch (err: unknown) {
+        if (
+          signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
         setTrace([]);
+        setTraceError("Tidak dapat terhubung ke server. Coba lagi.");
       } finally {
-        setLoadingTrace(false);
+        if (!signal.aborted) setLoadingTrace(false);
       }
     }
 
     fetchTrace();
-  }, [campaignId]);
+    return () => controller.abort();
+  }, [campaignId, router, traceReloadKey]);
+
+  async function handleSave() {
+    setSaveError("");
+    setSaveSuccess("");
+    const result = await saveAgentBrain();
+    if (!result.ok) {
+      setSaveError(result.error);
+      return;
+    }
+    setSaveSuccess("Pengaturan Agent Brain berhasil disimpan.");
+  }
+
+  const escalationThresholdIdr = Math.round(
+    (secretCeilingIdr * escalationThresholdPct) / 100
+  );
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
-          Aturan Negosiasi AI
-        </h1>
-        <p className="text-[13px] text-[#526075] mt-0.5">
-          Atur batas anggaran rahasia, target CPE, dan pilihan benefit non-tunai
-          untuk kampanye ini.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#111827]">
+            Aturan Negosiasi AI
+          </h1>
+          <p className="text-[13px] text-[#526075] mt-0.5">
+            Atur batas anggaran rahasia, target CPE, dan pilihan benefit non-tunai
+            untuk kampanye ini.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={savingAgentBrain}
+          className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <Save className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>{savingAgentBrain ? "Menyimpan..." : "Simpan Perubahan"}</span>
+        </button>
       </div>
+
+      {saveError ? (
+        <p
+          role="alert"
+          className="rounded-[10px] border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12.5px] text-[#BE123C]"
+        >
+          {saveError}
+        </p>
+      ) : null}
+      {saveSuccess ? (
+        <p
+          role="status"
+          className="inline-flex items-center gap-2 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3 text-[12.5px] text-[#047857]"
+        >
+          <CheckCircle2
+            className="w-4 h-4 shrink-0"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span>{saveSuccess}</span>
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 space-y-5">
@@ -131,29 +212,29 @@ export default function BrandAgentBrainPage() {
                   htmlFor="escalation-slider"
                   className="font-medium text-[#374151]"
                 >
-                  Ambang Eskalasi Otomatis di Atas Target CPE
+                  Ambang Eskalasi Otomatis (% dari Batas Anggaran Internal)
                 </label>
                 <span className="font-semibold text-[#5B21B6] tabular-nums shrink-0">
-                  +{escalationThresholdPct}% (
-                  {formatIdr(
-                    Math.round(
-                      targetMaxCpeIdr * (1 + escalationThresholdPct / 100)
-                    )
-                  )}{" "}
-                  / eng.)
+                  {escalationThresholdPct}% ({formatIdr(escalationThresholdIdr)} / sesi)
                 </span>
               </div>
               <input
                 id="escalation-slider"
                 type="range"
-                min={5}
-                max={25}
+                min={100}
+                max={300}
+                step={5}
                 value={escalationThresholdPct}
                 onChange={(e) =>
                   setEscalationThresholdPct(Number(e.target.value))
                 }
                 className="w-full accent-[#6D28D9] cursor-pointer"
               />
+              <p className="text-[11.5px] text-[#6B7280] leading-relaxed">
+                Sesi otomatis dialihkan ke Brand Manager bila permintaan kreator
+                melebihi nilai ini. Rentang yang diizinkan server: 100%–300% dari
+                batas anggaran internal.
+              </p>
             </div>
           </section>
 
@@ -169,45 +250,55 @@ export default function BrandAgentBrainPage() {
             </div>
 
             <div className="divide-y divide-[#F1F3F7]">
-              {tradeOffRules.map((rule) => (
-                <div
-                  key={rule.id}
-                  className="flex items-start justify-between gap-4 py-3.5 first:pt-1 last:pb-0"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[13px] font-semibold text-[#111827]">
-                        {rule.name}
-                      </p>
-                      <span className="text-[11px] font-medium text-[#5B21B6]">
-                        {rule.weightLabel}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-[#526075] leading-relaxed">
-                      {rule.description}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={rule.enabled}
-                    aria-label={`Aktifkan aturan ${rule.name}`}
-                    onClick={() => toggleTradeOffRule(rule.id)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
-                      rule.enabled
-                        ? "bg-[#6D28D9] border-[#6D28D9]"
-                        : "bg-[#E2E8F0] border-[#78859A]"
-                    }`}
+              {tradeOffRules.length === 0 ? (
+                <p className="text-[12.5px] text-[#526075] py-2">
+                  Belum ada aturan benefit non-tunai pada kampanye ini.
+                </p>
+              ) : (
+                tradeOffRules.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className="flex items-start justify-between gap-4 py-3.5 first:pt-1 last:pb-0"
                   >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        rule.enabled ? "translate-x-5.5" : "translate-x-0.5"
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[13px] font-semibold text-[#111827]">
+                          {rule.name}
+                        </p>
+                        <span className="text-[11px] font-medium text-[#5B21B6]">
+                          {rule.weightLabel}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-[#526075] leading-relaxed">
+                        {rule.description}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={rule.enabled}
+                      aria-label={`Aktifkan aturan ${rule.name}`}
+                      onClick={() => {
+                        toggleTradeOffRule(rule.id);
+                        setSaveSuccess("");
+                        setSaveError("");
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
+                        rule.enabled
+                          ? "bg-[#6D28D9] border-[#6D28D9]"
+                          : "bg-[#E2E8F0] border-[#78859A]"
                       }`}
-                    />
-                  </button>
-                </div>
-              ))}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                          rule.enabled ? "translate-x-5.5" : "translate-x-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         </div>
@@ -233,6 +324,19 @@ export default function BrandAgentBrainPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : traceError ? (
+            <div className="flex flex-col items-center gap-2.5 py-6 text-center">
+              <p role="alert" className="text-[12.5px] text-[#BE123C]">
+                {traceError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setTraceReloadKey((key) => key + 1)}
+                className="inline-flex items-center justify-center min-h-[44px] rounded-[8px] border border-[#CBD5E1] bg-white px-4 text-[12px] font-semibold text-[#374151] hover:bg-[#F8FAFC]"
+              >
+                Coba Lagi
+              </button>
             </div>
           ) : trace.length > 0 ? (
             <ol className="divide-y divide-[#F1F3F7]">
@@ -309,7 +413,11 @@ export default function BrandAgentBrainPage() {
               role="switch"
               aria-checked={manualTakeoverActive}
               aria-label="Aktifkan Mode Ambil Alih Manual"
-              onClick={() => setManualTakeoverActive(!manualTakeoverActive)}
+              onClick={() => {
+                setManualTakeoverActive(!manualTakeoverActive);
+                setSaveSuccess("");
+                setSaveError("");
+              }}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
                 manualTakeoverActive
                   ? "bg-[#B45309] border-[#B45309]"

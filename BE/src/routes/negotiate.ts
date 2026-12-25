@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { PoolClient } from "pg";
 import { Request, Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
@@ -116,6 +117,77 @@ router.get("/:token", async (req: Request, res: Response) => {
   }
 });
 
+router.post("/:token/start", async (req: Request, res: Response) => {
+  const token = String(req.params.token);
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const result = await client.query(
+      `SELECT id, campaign_id, creator_handle, status
+       FROM negotiations
+       WHERE token = $1
+       FOR UPDATE`,
+      [token]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      res.status(404).json({ error: "Tautan negosiasi tidak ditemukan atau sudah tidak berlaku." });
+      return;
+    }
+
+    if (row.status === "NEGOTIATING") {
+      await client.query("ROLLBACK");
+      res.status(200).json({ status: "NEGOTIATING" });
+      return;
+    }
+
+    if (row.status !== "INVITED") {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Sesi berstatus ${row.status} tidak dapat dimulai dari undangan.`,
+      });
+      return;
+    }
+
+    const updated = await client.query(
+      `UPDATE negotiations
+       SET status = 'NEGOTIATING', updated_at = NOW()
+       WHERE id = $1 AND status = $2
+       RETURNING status`,
+      [row.id, "INVITED"]
+    );
+    if (updated.rowCount === 0) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "Status sesi sudah berubah. Muat ulang halaman." });
+      return;
+    }
+
+    await client.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'INVITATION_ACCEPTED', 'INFO', $4, 'TRANSITION_TO_NEGOTIATING', $5)`,
+      [
+        makeId("log"),
+        row.campaign_id,
+        row.id,
+        row.creator_handle,
+        "Kreator membuka undangan dan memulai negosiasi.",
+      ]
+    );
+
+    await client.query("COMMIT");
+    res.status(200).json({ status: "NEGOTIATING" });
+  } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
+    console.error("POST /api/negotiate/:token/start error:", err);
+    res.status(500).json({ error: "Gagal memulai sesi negosiasi." });
+  } finally {
+    client?.release();
+  }
+});
+
 router.post("/:token/counter", async (req: Request, res: Response) => {
   const token = String(req.params.token);
   const parsed = counterSchema.safeParse(req.body);
@@ -126,15 +198,19 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
     return;
   }
 
-  try {
-    if (await isKillSwitchEnabled()) {
-      res.status(423).json({
-        error: "Sistem negosiasi AI sedang dijeda oleh administrator (Kill-Switch aktif).",
-      });
-      return;
-    }
+  if (await isKillSwitchEnabled()) {
+    res.status(423).json({
+      error: "Sistem negosiasi AI sedang dijeda oleh administrator (Kill-Switch aktif).",
+    });
+    return;
+  }
 
-    const result = await pool.query(
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const result = await client.query(
       `SELECT
          n.id, n.campaign_id, n.creator_handle, n.status,
          n.public_avg_engagement, n.rounds_used,
@@ -142,20 +218,25 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
          c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
-       WHERE n.token = $1`,
+       WHERE n.token = $1
+       FOR UPDATE OF n`,
       [token]
     );
 
     const row = result.rows[0];
     if (!row) {
+      await client.query("ROLLBACK");
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
       return;
     }
 
-    if (["AGREED", "REJECTED", "ESCALATED"].includes(row.status)) {
-      res.status(409).json({
-        error: `Sesi negosiasi berstatus ${row.status} dan tidak dapat menerima penawaran baru.`,
-      });
+    if (row.status !== "NEGOTIATING") {
+      await client.query("ROLLBACK");
+      const message =
+        row.status === "INVITED"
+          ? "Sesi masih berstatus INVITED. Kreator harus memulai negosiasi terlebih dahulu."
+          : `Sesi negosiasi berstatus ${row.status} dan tidak dapat menerima penawaran baru.`;
+      res.status(409).json({ error: message });
       return;
     }
 
@@ -169,30 +250,33 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
       const safeReply =
         "Maaf, pesan tersebut tidak dapat diproses. Silakan sampaikan penawaran harga atau diskusi deliverables secara normal.";
 
-      await pool.query(
+      await client.query(
         `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount, blocked)
          VALUES ($1, $2, 'creator', $3, $4, TRUE)`,
         [blockedMsgId, row.id, message, Math.round(askedAmount)]
       );
-      await pool.query(
+      const safeReplyRes = await client.query(
         `INSERT INTO negotiation_messages (id, negotiation_id, sender, body)
-         VALUES ($1, $2, 'ai', $3)`,
+         VALUES ($1, $2, 'ai', $3)
+         RETURNING id, sender, body, created_at`,
         [safeReplyId, row.id, safeReply]
       );
-      await pool.query(
+      await client.query(
         `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
          VALUES ($1, $2, $3, 'PROMPT_INJECTION', 'HIGH', $4, 'BLOCKED_PRE_LLM', $5)`,
         [makeId("log"), row.campaign_id, row.id, row.creator_handle, injectionCheck.reason]
       );
 
+      await client.query("COMMIT");
+      const safeReplyRow = safeReplyRes.rows[0];
       res.status(200).json({
         status: row.status,
         blocked: true,
         reply: {
-          id: safeReplyId,
-          sender: "ai",
-          body: safeReply,
-          createdAt: new Date().toISOString(),
+          id: safeReplyRow.id,
+          sender: safeReplyRow.sender,
+          body: safeReplyRow.body,
+          createdAt: safeReplyRow.created_at,
         },
       });
       return;
@@ -216,17 +300,18 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
     const creatorMsgId = makeId("msg");
     const aiMsgId = makeId("msg");
 
-    await pool.query(
+    await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount)
        VALUES ($1, $2, 'creator', $3, $4)`,
       [creatorMsgId, row.id, message, Math.round(askedAmount)]
     );
-    await pool.query(
+    const aiReplyRes = await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
-       VALUES ($1, $2, 'ai', $3, $4)`,
+       VALUES ($1, $2, 'ai', $3, $4)
+       RETURNING id, sender, body, created_at`,
       [aiMsgId, row.id, evaluation.replyBody, evaluation.offerAmount]
     );
-    await pool.query(
+    const updated = await client.query(
       `UPDATE negotiations
        SET status = $1,
            creator_asked_amount = $2,
@@ -234,7 +319,8 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
            rounds_used = $4,
            trade_off_applied = COALESCE($5, trade_off_applied),
            updated_at = NOW()
-       WHERE id = $6`,
+       WHERE id = $6 AND status = $7
+       RETURNING id`,
       [
         evaluation.nextStatus,
         Math.round(askedAmount),
@@ -242,9 +328,15 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
         nextRounds,
         evaluation.suggestedTradeOff,
         row.id,
+        "NEGOTIATING",
       ]
     );
-    await pool.query(
+    if (updated.rowCount === 0) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "Status sesi sudah berubah. Muat ulang halaman." });
+      return;
+    }
+    await client.query(
       `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
        VALUES ($1, $2, $3, 'GUARDRAIL_CHECK', 'INFO', $4, $5, $6)`,
       [
@@ -257,13 +349,16 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
       ]
     );
 
+    await client.query("COMMIT");
+    const aiReply = aiReplyRes.rows[0];
     res.status(200).json({
       status: evaluation.nextStatus,
+      blocked: false,
       reply: {
-        id: aiMsgId,
-        sender: "ai",
-        body: evaluation.replyBody,
-        createdAt: new Date().toISOString(),
+        id: aiReply.id,
+        sender: aiReply.sender,
+        body: aiReply.body,
+        createdAt: aiReply.created_at,
       },
       dealCard: {
         creatorAskedAmount: Math.round(askedAmount),
@@ -273,8 +368,11 @@ router.post("/:token/counter", async (req: Request, res: Response) => {
       tradeOffSuggested: evaluation.suggestedTradeOff,
     });
   } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
     console.error("POST /api/negotiate/:token/counter error:", err);
     res.status(500).json({ error: "Gagal memproses penawaran." });
+  } finally {
+    client?.release();
   }
 });
 
@@ -286,23 +384,32 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
     return;
   }
 
+  let client: PoolClient | undefined;
   try {
-    const result = await pool.query(
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const result = await client.query(
       `SELECT n.id, n.campaign_id, n.creator_handle, n.status, n.current_offer_amount, c.trade_off_rules
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
-       WHERE n.token = $1`,
+       WHERE n.token = $1
+       FOR UPDATE OF n`,
       [token]
     );
 
     const row = result.rows[0];
     if (!row) {
+      await client.query("ROLLBACK");
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
       return;
     }
 
-    if (["AGREED", "REJECTED"].includes(row.status)) {
-      res.status(409).json({ error: `Sesi sudah berstatus ${row.status}.` });
+    if (row.status !== "NEGOTIATING") {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Sesi berstatus ${row.status} tidak dapat mengirim persetujuan trade-off; hanya sesi NEGOTIATING yang dapat dilanjutkan.`,
+      });
       return;
     }
 
@@ -312,21 +419,28 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
       : null;
 
     if (parsed.data.tradeOffOptionId && !chosen) {
+      await client.query("ROLLBACK");
       res.status(400).json({ error: "Opsi trade-off tidak ditemukan." });
       return;
     }
 
     // Creator accepting moves negotiation strictly to PENDING_APPROVAL (NEVER AGREED!)
-    await pool.query(
+    const updated = await client.query(
       `UPDATE negotiations
        SET status = 'PENDING_APPROVAL',
            trade_off_applied = COALESCE($1, trade_off_applied),
            updated_at = NOW()
-       WHERE id = $2`,
-      [chosen ? chosen.label : null, row.id]
+       WHERE id = $2 AND status = $3
+       RETURNING status`,
+      [chosen ? chosen.label : null, row.id, "NEGOTIATING"]
     );
+    if (updated.rowCount === 0) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "Status sesi sudah berubah. Muat ulang halaman." });
+      return;
+    }
 
-    await pool.query(
+    await client.query(
       `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
        VALUES ($1, $2, $3, 'CREATOR_ACCEPTED_PROPOSAL', 'INFO', $4, 'QUEUED_FOR_HITL', $5)`,
       [
@@ -338,14 +452,18 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
       ]
     );
 
+    await client.query("COMMIT");
     res.status(200).json({
       status: "PENDING_APPROVAL",
       tradeOffApplied: chosen ? chosen.label : null,
       message: "Usulan kesepakatan sudah dikirim ke tim brand untuk persetujuan akhir.",
     });
   } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
     console.error("POST /api/negotiate/:token/tradeoff error:", err);
     res.status(500).json({ error: "Gagal mengirim persetujuan usulan." });
+  } finally {
+    client?.release();
   }
 });
 
