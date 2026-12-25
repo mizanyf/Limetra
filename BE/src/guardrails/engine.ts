@@ -117,6 +117,44 @@ function escapePdfText(text: string): string {
     .replace(/[^\x20-\x7E]/g, "");
 }
 
+export interface NegotiationPdfRow {
+  id: string;
+  brand_name: string;
+  campaign_title: string;
+  creator_handle: string;
+  current_offer_amount: number | string;
+  deliverables: unknown;
+  usage_rights_days: number | string;
+  trade_off_applied: string | null;
+  approved_at: string | Date | null;
+}
+
+export function buildNegotiationPdfLines({
+  title,
+  row,
+}: {
+  title: string;
+  row: NegotiationPdfRow;
+}): string[] {
+  const deliverablesText = Array.isArray(row.deliverables)
+    ? row.deliverables.join(", ")
+    : "-";
+  return [
+    title,
+    "------------------------------------------------------------",
+    `ID Negosiasi   : ${row.id}`,
+    `Status         : AGREED (Human-in-the-Loop Verified)`,
+    `Brand          : ${row.brand_name}`,
+    `Kampanye       : ${row.campaign_title}`,
+    `Kreator        : ${row.creator_handle}`,
+    `Nilai Deal     : ${formatIdr(Number(row.current_offer_amount))}`,
+    `Deliverables   : ${deliverablesText}`,
+    `Usage Rights   : ${row.usage_rights_days} hari`,
+    `Trade-Off      : ${row.trade_off_applied || "-"}`,
+    `Disetujui Pada : ${row.approved_at ? new Date(row.approved_at).toISOString() : "-"}`,
+  ];
+}
+
 export function buildContractPdfBuffer(lines: string[]): Buffer {
   const safeLines = lines.map((line) => escapePdfText(line));
   const commands = ["BT", "/F1 12 Tf", "50 760 Td", "18 TL"];

@@ -7,6 +7,7 @@ import gsap from 'gsap';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
 import { apiFetch } from '@/lib/api';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 
 interface AuthSplitLayoutProps {
   mode: 'login' | 'register';
@@ -333,22 +334,14 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
                   <span className="text-xs text-slate-500">
                     Ingat detail masuk saya
                   </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={remember}
+                  <ToggleSwitch
+                    checked={remember}
+                    onChange={setRemember}
                     aria-label="Ingat detail masuk saya"
-                    onClick={() => setRemember((prev) => !prev)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
-                      remember ? 'bg-[#6D28D9]' : 'bg-slate-200'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                        remember ? 'translate-x-5.5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
+                    checkedColor="bg-[#6D28D9]"
+                    uncheckedColor="bg-slate-200"
+                    className="border-none"
+                  />
                 </div>
               </div>
             )}

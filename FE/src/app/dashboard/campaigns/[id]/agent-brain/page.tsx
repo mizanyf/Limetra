@@ -14,6 +14,7 @@ import { formatIdr } from "@/lib/mock/types";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 
 interface TraceStep {
   step: number;
@@ -283,28 +284,15 @@ export default function BrandAgentBrainPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={rule.enabled}
-                      aria-label={`Aktifkan aturan ${rule.name}`}
-                      onClick={() => {
+                    <ToggleSwitch
+                      checked={rule.enabled}
+                      onChange={() => {
                         toggleTradeOffRule(rule.id);
                         setSaveSuccess("");
                         setSaveError("");
                       }}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
-                        rule.enabled
-                          ? "bg-[#6D28D9] border-[#6D28D9]"
-                          : "bg-[#E2E8F0] border-[#78859A]"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                          rule.enabled ? "translate-x-5.5" : "translate-x-0.5"
-                        }`}
-                      />
-                    </button>
+                      aria-label={`Aktifkan aturan ${rule.name}`}
+                    />
                   </div>
                 ))
               )}
@@ -421,28 +409,16 @@ export default function BrandAgentBrainPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={manualTakeoverActive}
-              aria-label="Aktifkan Mode Ambil Alih Manual"
-              onClick={() => {
+            <ToggleSwitch
+              checked={manualTakeoverActive}
+              onChange={() => {
                 setManualTakeoverActive(!manualTakeoverActive);
                 setSaveSuccess("");
                 setSaveError("");
               }}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-                manualTakeoverActive
-                  ? "bg-[#B45309] border-[#B45309]"
-                  : "bg-[#E2E8F0] border-[#78859A]"
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                  manualTakeoverActive ? "translate-x-5.5" : "translate-x-0.5"
-                }`}
-              />
-            </button>
+              aria-label="Aktifkan Mode Ambil Alih Manual"
+              checkedColor="bg-[#B45309] border-[#B45309]"
+            />
           </div>
         </aside>
       </div>

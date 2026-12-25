@@ -7,6 +7,7 @@ import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 
 interface TeamMember {
   id: string;
@@ -385,24 +386,11 @@ export default function BrandSettingsPage() {
                       {item.desc}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={item.checked}
+                  <ToggleSwitch
+                    checked={item.checked}
+                    onChange={item.toggle}
                     aria-label={item.title}
-                    onClick={item.toggle}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
-                      item.checked
-                        ? "bg-[#6D28D9] border-[#6D28D9]"
-                        : "bg-[#E2E8F0] border-[#78859A]"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        item.checked ? "translate-x-5.5" : "translate-x-0.5"
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               ))}
             </div>

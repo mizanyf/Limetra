@@ -6,6 +6,7 @@ import { Download, ShieldCheck } from "lucide-react";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { exportToCsv } from "@/lib/exportCsv";
 import { formatDateTimeId } from "@/lib/format";
 import {
   AUDIT_LOG_TYPES,
@@ -110,20 +111,19 @@ export default function AdminAuditLogsPage() {
   const activeEntry = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
   function handleExportCsv() {
-    const header = "ID,Waktu,Kampanye,Sesi,Kategori,Ringkasan,Severity";
-    const rows = filtered.map((r) =>
-      [r.id, r.timestamp, r.campaign, r.session, r.category, r.summary, r.severity]
-        .map((val) => `"${String(val).replace(/"/g, '""')}"`)
-        .join(",")
-    );
-    const csv = [header, ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `limetra-admin-audit-${Date.now()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    exportToCsv({
+      filename: `limetra-admin-audit-${Date.now()}.csv`,
+      headers: ["ID", "Waktu", "Kampanye", "Sesi", "Kategori", "Ringkasan", "Severity"],
+      rows: filtered.map((r) => [
+        r.id,
+        r.timestamp,
+        r.campaign,
+        r.session,
+        r.category,
+        r.summary,
+        r.severity,
+      ]),
+    });
   }
 
   if (loading) {

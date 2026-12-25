@@ -13,6 +13,7 @@ import { ADMIN_KILLSWITCH_HISTORY } from "@/lib/mock/admin.mock";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAdminPortal } from "@/components/admin/AdminPortalContext";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 export default function AdminKillSwitchPage() {
@@ -171,27 +172,13 @@ export default function AdminKillSwitchPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={isEffectivelyRunning}
-                      aria-label={`Toggle engine ${item.campaignName}`}
+                    <ToggleSwitch
+                      checked={isEffectivelyRunning}
+                      onChange={() => setPendingCampaignId(item.id)}
                       disabled={globalKillSwitchOn}
-                      onClick={() => setPendingCampaignId(item.id)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${
-                        isEffectivelyRunning
-                          ? "bg-[#10B981] border-[#10B981]"
-                          : "bg-[#E2E8F0] border-[#78859A]"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                          isEffectivelyRunning
-                            ? "translate-x-5.5"
-                            : "translate-x-0.5"
-                        }`}
-                      />
-                    </button>
+                      aria-label={`Toggle engine ${item.campaignName}`}
+                      checkedColor="bg-[#10B981] border-[#10B981]"
+                    />
                   </div>
                 );
               })

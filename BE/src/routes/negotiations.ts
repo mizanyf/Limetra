@@ -3,7 +3,11 @@ import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
-import { buildContractPdfBuffer, formatIdr } from "../guardrails/engine";
+import {
+  buildContractPdfBuffer,
+  buildNegotiationPdfLines,
+  formatIdr,
+} from "../guardrails/engine";
 import { makeId } from "../utils/id";
 
 const router = Router();
@@ -372,21 +376,22 @@ router.get("/:negId/contract/pdf", async (req: AuthenticatedRequest, res: Respon
     }
 
     const row = check.row;
-    const deliverablesText = Array.isArray(row.deliverables) ? row.deliverables.join(", ") : "-";
-    const pdf = buildContractPdfBuffer([
-      "LIMETRA - KONTRAK FINAL & BUKTI GUARDRAIL",
-      "------------------------------------------------------------",
-      `ID Negosiasi   : ${row.id}`,
-      `Status         : AGREED (Human-in-the-Loop Verified)`,
-      `Brand          : ${row.brand_name}`,
-      `Kampanye       : ${row.campaign_title}`,
-      `Kreator        : ${row.creator_handle}`,
-      `Nilai Deal     : ${formatIdr(Number(row.current_offer_amount))}`,
-      `Deliverables   : ${deliverablesText}`,
-      `Usage Rights   : ${row.usage_rights_days} hari`,
-      `Trade-Off      : ${row.trade_off_applied || "-"}`,
-      `Disetujui Pada : ${row.approved_at ? new Date(row.approved_at).toISOString() : "-"}`,
-    ]);
+    const pdf = buildContractPdfBuffer(
+      buildNegotiationPdfLines({
+        title: "LIMETRA - KONTRAK FINAL & BUKTI GUARDRAIL",
+        row: {
+          id: row.id,
+          brand_name: row.brand_name,
+          campaign_title: row.campaign_title,
+          creator_handle: row.creator_handle,
+          current_offer_amount: row.current_offer_amount,
+          deliverables: row.deliverables,
+          usage_rights_days: row.usage_rights_days,
+          trade_off_applied: row.trade_off_applied,
+          approved_at: row.approved_at,
+        },
+      })
+    );
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);

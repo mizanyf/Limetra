@@ -139,7 +139,7 @@ const campaignSettingsSchema = z.object({
   autoPdfDraft: z.boolean().optional(),
 });
 
-async function assertCampaignOwnership(campaignId: string, userId: number) {
+async function getOwnedCampaign(campaignId: string, userId: number) {
   const res = await pool.query("SELECT * FROM campaigns WHERE id = $1", [campaignId]);
   const row = res.rows[0];
   if (!row) return { status: 404 as const, row: null };
@@ -194,7 +194,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
 
 router.get("/:id", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -242,7 +242,7 @@ router.patch("/:id", async (req: AuthenticatedRequest, res: Response) => {
   }
 
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -365,7 +365,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       return;
     }
 
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -460,7 +460,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
 
 router.get("/:id/hitl-queue", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -508,7 +508,7 @@ router.get("/:id/hitl-queue", async (req: AuthenticatedRequest, res: Response) =
 
 router.get("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -537,7 +537,7 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
   }
 
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -586,7 +586,7 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
 
 router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -619,7 +619,7 @@ router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) =>
 
 router.get("/:id/audit-logs", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -654,7 +654,7 @@ router.get("/:id/audit-logs", async (req: AuthenticatedRequest, res: Response) =
 
 router.get("/:id/kpis", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -714,7 +714,7 @@ router.get("/:id/kpis", async (req: AuthenticatedRequest, res: Response) => {
 
 router.get("/:id/cpe-trend", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -770,7 +770,7 @@ router.get("/:id/cpe-trend", async (req: AuthenticatedRequest, res: Response) =>
 
 router.get("/:id/trace/latest", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -848,7 +848,7 @@ router.patch("/:id/settings", async (req: AuthenticatedRequest, res: Response) =
   }
 
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -899,7 +899,7 @@ router.patch("/:id/settings", async (req: AuthenticatedRequest, res: Response) =
 
 router.get("/:id/team-members", async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;
@@ -959,7 +959,7 @@ router.post("/:id/team-members", async (req: AuthenticatedRequest, res: Response
   }
 
   try {
-    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    const check = await getOwnedCampaign(String(req.params.id), req.user!.id);
     if (!check.row) {
       res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
       return;

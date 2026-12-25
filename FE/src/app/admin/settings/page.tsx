@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, ShieldCheck } from "lucide-react";
+import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 
 export default function AdminSettingsPage() {
   const [runtimeModel, setRuntimeModel] = useState("gemini-3.5-flash-lite (Default)");
@@ -132,24 +133,11 @@ export default function AdminSettingsPage() {
                       payload model bahasa maupun Portal Kreator.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={strictIsolation}
+                  <ToggleSwitch
+                    checked={strictIsolation}
+                    onChange={setStrictIsolation}
                     aria-label="Mode Isolasi Plafon Ketat"
-                    onClick={() => setStrictIsolation((v) => !v)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
-                      strictIsolation
-                        ? "bg-[#6D28D9] border-[#6D28D9]"
-                        : "bg-[#E2E8F0] border-[#78859A]"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        strictIsolation ? "translate-x-5.5" : "translate-x-0.5"
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
 
                 <div className="flex items-start justify-between gap-4 py-3.5 last:pb-0">
@@ -162,24 +150,11 @@ export default function AdminSettingsPage() {
                       internal sebelum pesan diteruskan ke model bahasa.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={blockSystemProbe}
+                  <ToggleSwitch
+                    checked={blockSystemProbe}
+                    onChange={setBlockSystemProbe}
                     aria-label="Blokir Ekstraksi Instruksi Sistem"
-                    onClick={() => setBlockSystemProbe((v) => !v)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors mt-0.5 ${
-                      blockSystemProbe
-                        ? "bg-[#6D28D9] border-[#6D28D9]"
-                        : "bg-[#E2E8F0] border-[#78859A]"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                        blockSystemProbe ? "translate-x-5.5" : "translate-x-0.5"
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               </div>
             </div>
