@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test.describe('Dashboard Status Indicator - Visual Check', () => {
   test('verify status indicator implementation on dashboard', async ({ page }) => {
     // Navigate to dashboard
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     // Wait longer for any redirects or loading
     await page.waitForLoadState('networkidle');
@@ -39,7 +39,7 @@ test.describe('Dashboard Status Indicator - Visual Check', () => {
   });
 
   test('verify sidebar is fixed', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
     
     const url = page.url();

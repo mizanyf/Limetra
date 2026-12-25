@@ -11,18 +11,23 @@ type ContractFilter = "ALL" | ContractStatus;
 
 interface ContractDoc {
   id: string;
-  contractCode: string;
-  sessionLabel: string;
-  creatorHandle: string;
-  status: ContractStatus;
-  finalFeeIdr: number;
-  deliverables: string;
-  usageRightsDays: number;
-  projectedCpeIdr: number;
-  tradeOffApplied: string;
-  auditCertificateStatus: "Terverifikasi" | "Menunggu Persetujuan" | "Terkunci";
   fileName: string;
+  contractCode: string;
+  campaignName: string;
+  creatorHandle: string;
+  sessionLabel: string;
+  status: ContractStatus;
   updatedAt: string;
+  finalFeeIdr: number;
+  projectedCpeIdr: number;
+  estimatedViews: number;
+  engagementRate: number;
+  deliverables: Array<{ id: string; label: string; detail: string; quantity: string }>;
+  tradeOffSummary: string[];
+  auditCertificateStatus: "Terverifikasi" | "Menunggu Persetujuan" | "Terkunci";
+  auditHash: string;
+  approvedBy?: string;
+  approvedAt?: string;
 }
 
 export default function BrandContractsPage() {
@@ -45,18 +50,26 @@ export default function BrandContractsPage() {
         const data = await res.json();
         const mapped = data.contracts.map((c: any) => ({
           id: c.negotiationId,
-          contractCode: `LMT-${c.negotiationId.slice(0, 8).toUpperCase()}`,
-          sessionLabel: `Sesi ${c.creatorHandle}`,
-          creatorHandle: c.creatorHandle,
-          status: "AGREED" as ContractStatus,
-          finalFeeIdr: c.agreedAmount,
-          deliverables: "1 Video TikTok + 3 Story IG",
-          usageRightsDays: 30,
-          projectedCpeIdr: 15000,
-          tradeOffApplied: c.tradeOffApplied || "Tidak ada",
-          auditCertificateStatus: "Terverifikasi" as const,
           fileName: `contract-${c.negotiationId}.pdf`,
+          contractCode: `LMT-${c.negotiationId.slice(0, 8).toUpperCase()}`,
+          campaignName: "Kampanye " + campaignId,
+          creatorHandle: c.creatorHandle,
+          sessionLabel: `Sesi ${c.creatorHandle}`,
+          status: "AGREED" as ContractStatus,
           updatedAt: new Date(c.approvedAt).toLocaleDateString('id-ID'),
+          finalFeeIdr: c.agreedAmount,
+          projectedCpeIdr: 15000,
+          estimatedViews: 25000,
+          engagementRate: 5.5,
+          deliverables: [
+            { id: "d1", label: "1 Video TikTok", detail: "Durasi 45-60 detik", quantity: "1" },
+            { id: "d2", label: "Instagram Story", detail: "24 jam tayang", quantity: "3" }
+          ],
+          tradeOffSummary: c.tradeOffApplied ? [c.tradeOffApplied] : [],
+          auditCertificateStatus: "Terverifikasi" as const,
+          auditHash: `0x${c.negotiationId.slice(0, 16)}`,
+          approvedBy: "Brand Manager",
+          approvedAt: new Date(c.approvedAt).toLocaleDateString('id-ID'),
         }));
         setContracts(mapped);
         if (mapped.length > 0) setSelectedId(mapped[0].id);

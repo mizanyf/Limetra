@@ -6,7 +6,7 @@ test.describe('Status Indicator - Manual Visual Verification', () => {
     // Instruksi: Jalankan test ini setelah login manual ke dashboard
     // atau gunakan test.use({ storageState: 'auth.json' }) setelah setup auth
     
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     await page.waitForTimeout(2000);
     
     const url = page.url();
@@ -118,7 +118,7 @@ test.describe('Status Indicator - Manual Visual Verification', () => {
   });
 
   test('verify sidebar stays fixed on scroll', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     await page.waitForTimeout(1000);
     
     if (page.url().includes('/masuk')) {

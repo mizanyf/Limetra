@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Dashboard Status Indicator', () => {
   test('should NOT show status indicator when normal (no takeover)', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     // Wait for page to load
     await expect(page.getByRole('heading', { name: 'Ringkasan Kampanye' })).toBeVisible();
@@ -20,7 +20,7 @@ test.describe('Dashboard Status Indicator', () => {
   });
 
   test('should show alert badge when takeover is active', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     // Wait for page to load
     await expect(page.getByRole('heading', { name: 'Ringkasan Kampanye' })).toBeVisible();
@@ -45,7 +45,7 @@ test.describe('Dashboard Status Indicator', () => {
   });
 
   test('navbar layout should be clean and responsive', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     const navbar = page.locator('header').first();
     
@@ -66,7 +66,7 @@ test.describe('Dashboard Status Indicator', () => {
   });
 
   test('sidebar should stay fixed on scroll', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     const sidebar = page.locator('aside').first();
     
@@ -84,7 +84,7 @@ test.describe('Dashboard Status Indicator', () => {
   });
 
   test('alert badge should be accessible', async ({ page }) => {
-    await page.goto('/dashboard/campaigns/demo');
+    await page.goto('/dashboard');
     
     // Trigger takeover
     const takeoverButton = page.getByRole('button', { name: 'Ambil Alih' }).first();

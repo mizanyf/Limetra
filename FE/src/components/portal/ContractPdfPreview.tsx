@@ -68,9 +68,10 @@ export function ContractPdfPreview({
   }
 
   async function handleCopyLink() {
-    // ponytail: use current path instead of hardcoded /demo
+    // Derive campaign id from the current route only (never fall back to a placeholder id)
     const currentPath = window.location.pathname;
-    const campaignId = currentPath.match(/\/campaigns\/([^\/]+)/)?.[1] || 'demo';
+    const campaignId = currentPath.match(/\/campaigns\/([^/]+)/)?.[1];
+    if (!campaignId || campaignId === "demo" || campaignId === "new") return;
     const auditUrl = `${window.location.origin}/dashboard/campaigns/${campaignId}/contracts?code=${contract.contractCode}`;
     try {
       await navigator.clipboard.writeText(auditUrl);

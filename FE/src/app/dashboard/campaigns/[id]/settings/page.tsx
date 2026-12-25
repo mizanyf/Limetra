@@ -1,34 +1,116 @@
 "use client";
 
-import { useState } from "react";
-import { Check, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-react";
+import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
-const BRAND_TEAM_MEMBERS = [
-  {
-    id: "tm-1",
-    initials: "BM",
-    roleTitle: "Brand Manager",
-    scope: "Persetujuan Akhir, Ambil Alih Chat, Batas Anggaran",
-    access: "Pemilik",
-  },
-  {
-    id: "tm-2",
-    initials: "CO",
-    roleTitle: "Campaign Operations",
-    scope: "Pantau Sesi, Antrean Persetujuan, Undang Kreator",
-    access: "Editor",
-  },
-  {
-    id: "tm-3",
-    initials: "FL",
-    roleTitle: "Finance Reviewer",
-    scope: "Kontrak PDF, Ringkasan Verifikasi, Riwayat Audit",
-    access: "Baca Saja",
-  },
-];
+import { apiFetch } from "@/lib/api";
+
+interface TeamMember {
+  id: string;
+  initials: string;
+  roleTitle: string;
+  scope: string;
+  access: string;
+}
+
+function DeleteCampaignModal({
+  open,
+  onClose,
+  campaignName,
+  onConfirm,
+  deleting,
+}: {
+  open: boolean;
+  onClose: () => void;
+  campaignName: string;
+  onConfirm: () => void;
+  deleting: boolean;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape" && !deleting) onClose();
+    }
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [open, onClose, deleting]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#090514]/60"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-campaign-title"
+      onClick={deleting ? undefined : onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl bg-white border border-[#EAECEF] p-6 shadow-2xl space-y-5"
+      >
+        <div className="flex items-start gap-4">
+          <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-6 h-6 text-[#BE123C]" strokeWidth={2} aria-hidden="true" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h2
+              id="delete-campaign-title"
+              className="text-[17px] font-semibold text-[#111827]"
+            >
+              Hapus Kampanye Permanen?
+            </h2>
+            <p className="text-[13px] text-[#526075] mt-1.5 leading-relaxed">
+              Anda akan menghapus kampanye{" "}
+              <span className="font-semibold text-[#111827]">"{campaignName}"</span>{" "}
+              beserta seluruh data negosiasi, kreator, kontrak PDF, dan riwayat audit secara permanen.
+            </p>
+            <p className="text-[13px] font-semibold text-[#BE123C] mt-2">
+              Tindakan ini tidak dapat dibatalkan.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={deleting}
+            className="h-10 px-4 rounded-[10px] border border-[#E2E8F0] text-[13px] font-medium text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-60"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={deleting}
+            className="h-10 px-4 rounded-[10px] bg-[#BE123C] text-[13px] font-semibold text-white hover:bg-[#9F1239] disabled:opacity-60 inline-flex items-center gap-2"
+          >
+            {deleting ? (
+              <>
+                <span className="inline-block w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>Menghapus...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
+                <span>Ya, Hapus Permanen</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function BrandSettingsPage() {
-  const [campaignName, setCampaignName] = useState("Kampanye Aktif");
+  const router = useRouter();
+  const { campaignId, currentCampaign, deleteCampaign } = useBrandPortal();
+  
+  const [campaignName, setCampaignName] = useState("");
   const [platformScope, setPlatformScope] = useState("TikTok & Instagram");
   const [publishWindow, setPublishWindow] = useState("14 Hari pasca-approval");
 
@@ -36,10 +118,123 @@ export default function BrandSettingsPage() {
   const [notifyEscalation, setNotifyEscalation] = useState(true);
   const [autoPdfDraft, setAutoPdfDraft] = useState(true);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
-  function handleSave() {
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 2200);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [loadingTeam, setLoadingTeam] = useState(true);
+
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Sync campaign fields from context
+  useEffect(() => {
+    if (!currentCampaign) return;
+    setCampaignName(currentCampaign.title);
+    if (typeof currentCampaign.platformScope === "string") {
+      setPlatformScope(currentCampaign.platformScope);
+    }
+    if (typeof currentCampaign.publishWindow === "string") {
+      setPublishWindow(currentCampaign.publishWindow);
+    }
+    if (typeof currentCampaign.notifyHitl === "boolean") {
+      setNotifyHitl(currentCampaign.notifyHitl);
+    }
+    if (typeof currentCampaign.notifyEscalation === "boolean") {
+      setNotifyEscalation(currentCampaign.notifyEscalation);
+    }
+    if (typeof currentCampaign.autoPdfDraft === "boolean") {
+      setAutoPdfDraft(currentCampaign.autoPdfDraft);
+    }
+  }, [currentCampaign]);
+
+  // Fetch team members
+  useEffect(() => {
+    async function fetchTeamMembers() {
+      if (campaignId === "new" || campaignId === "demo") {
+        setTeamMembers([]);
+        setLoadingTeam(false);
+        return;
+      }
+
+      try {
+        const res = await apiFetch(
+          `/api/campaigns/${encodeURIComponent(campaignId)}/team-members`
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          setTeamMembers(Array.isArray(data.members) ? data.members : []);
+        } else {
+          setTeamMembers([]);
+        }
+      } catch (err) {
+        console.error("Failed to fetch team members:", err);
+        setTeamMembers([]);
+      } finally {
+        setLoadingTeam(false);
+      }
+    }
+
+    fetchTeamMembers();
+  }, [campaignId]);
+
+  async function handleSave() {
+    setSaving(true);
+    setSaveError("");
+    setSaved(false);
+
+    try {
+      const res = await apiFetch(
+        `/api/campaigns/${encodeURIComponent(campaignId)}/settings`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            title: campaignName.trim(),
+            platformScope: platformScope.trim(),
+            publishWindow: publishWindow.trim(),
+            notifyHitl,
+            notifyEscalation,
+            autoPdfDraft,
+          }),
+        }
+      );
+
+      if (res.ok) {
+        setSaved(true);
+        // Refresh campaign list to update sidebar dropdown
+        window.location.reload();
+        setTimeout(() => setSaved(false), 3000);
+      } else {
+        const data = await res.json();
+        setSaveError(data.error || "Gagal menyimpan pengaturan.");
+      }
+    } catch (err) {
+      setSaveError("Tidak dapat terhubung ke server.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteCampaign() {
+    setDeleting(true);
+    
+    const result = await deleteCampaign(campaignId);
+    
+    if (!result.ok) {
+      alert(result.error);
+      setDeleting(false);
+      return;
+    }
+
+    // Success - redirect based on remaining campaigns
+    if (result.nextCampaignId) {
+      // Switch to next campaign
+      router.push(`/dashboard/campaigns/${result.nextCampaignId}`);
+    } else {
+      // No campaigns left - go to dashboard empty state
+      router.push('/dashboard');
+    }
   }
 
   return (
@@ -187,6 +382,41 @@ export default function BrandSettingsPage() {
               </button>
             </div>
           </section>
+
+          {/* Zona Berbahaya - Hapus Kampanye */}
+          <section className="rounded-[14px] bg-white border border-rose-200 p-6 space-y-4">
+            <div className="pb-3 border-b border-rose-100">
+              <h2 className="text-[14px] font-semibold text-[#BE123C] flex items-center gap-2">
+                <AlertTriangle size={16} strokeWidth={2} aria-hidden="true" />
+                <span>Zona Berbahaya</span>
+              </h2>
+              <p className="text-[12px] text-[#526075] mt-0.5">
+                Tindakan di bawah ini bersifat permanen dan tidak dapat dibatalkan.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-[13px] font-semibold text-[#111827]">
+                  Hapus Kampanye Ini
+                </p>
+                <p className="text-[12.5px] text-[#526075] mt-1 leading-relaxed">
+                  Menghapus kampanye akan menghapus seluruh data negosiasi, kreator yang diundang, 
+                  kontrak PDF, riwayat audit, dan konfigurasi agen AI secara permanen. 
+                  Data yang sudah dihapus tidak dapat dipulihkan.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(true)}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] border-2 border-rose-300 bg-white text-[13px] font-semibold text-[#BE123C] hover:bg-rose-50 transition-colors"
+              >
+                <Trash2 size={15} strokeWidth={2} aria-hidden="true" />
+                <span>Hapus Kampanye</span>
+              </button>
+            </div>
+          </section>
         </div>
 
         <aside className="lg:col-span-5 rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
@@ -201,29 +431,39 @@ export default function BrandSettingsPage() {
           </div>
 
           <ul className="divide-y divide-[#F1F3F7]">
-            {BRAND_TEAM_MEMBERS.map((member) => (
-              <li
-                key={member.id}
-                className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-full bg-[#F5F3FF] text-[#5B21B6] text-[12px] font-semibold flex items-center justify-center shrink-0">
-                    {member.initials}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-[#111827]">
-                      {member.roleTitle}
-                    </p>
-                    <p className="text-[12px] text-[#526075] mt-0.5 leading-relaxed">
-                      {member.scope}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[11.5px] font-semibold text-[#5B21B6] shrink-0">
-                  {member.access}
-                </span>
+            {loadingTeam ? (
+              <li className="py-3.5 text-[12.5px] text-[#526075]">
+                Memuat daftar tim...
               </li>
-            ))}
+            ) : teamMembers.length === 0 ? (
+              <li className="py-3.5 text-[12.5px] text-[#526075]">
+                Belum ada anggota tim untuk kampanye ini.
+              </li>
+            ) : (
+              teamMembers.map((member) => (
+                <li
+                  key={member.id}
+                  className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-[#F5F3FF] text-[#5B21B6] text-[12px] font-semibold flex items-center justify-center shrink-0">
+                      {member.initials}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-[#111827]">
+                        {member.roleTitle}
+                      </p>
+                      <p className="text-[12px] text-[#526075] mt-0.5 leading-relaxed">
+                        {member.scope}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11.5px] font-semibold text-[#5B21B6] shrink-0">
+                    {member.access}
+                  </span>
+                </li>
+              ))
+            )}
           </ul>
 
           <div className="pt-3 border-t border-[#F1F3F7] flex items-start gap-2 text-[12px] text-[#475569]">
@@ -235,6 +475,14 @@ export default function BrandSettingsPage() {
           </div>
         </aside>
       </div>
+
+      <DeleteCampaignModal
+        open={deleteModalOpen}
+        onClose={() => setDeleteModalOpen(false)}
+        campaignName={campaignName}
+        onConfirm={handleDeleteCampaign}
+        deleting={deleting}
+      />
     </div>
   );
 }

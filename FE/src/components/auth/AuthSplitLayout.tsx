@@ -65,8 +65,19 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
       return '/admin';
     }
 
+    // Never send brand users to legacy placeholder/demo campaign routes
+    const isBlockedCampaignPath =
+      safeNext !== null &&
+      /^\/dashboard\/campaigns\/(demo|new)(?:[/?#]|$)/i.test(safeNext);
+
     // Brand users must never be redirected into /admin
-    if (safeNext && safeNext.startsWith('/dashboard')) return safeNext;
+    if (
+      safeNext &&
+      safeNext.startsWith('/dashboard') &&
+      !isBlockedCampaignPath
+    ) {
+      return safeNext;
+    }
     return '/dashboard';
   };
 

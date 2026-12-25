@@ -31,13 +31,8 @@ function BrandCampaignSwitcher({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const items =
-    campaigns.length > 0
-      ? campaigns
-      : [{ id: campaignId, title: "Peluncuran Q1", status: "ACTIVE" }];
-
-  const activeCampaign =
-    items.find((c) => c.id === campaignId) ?? items[0];
+  const activeCampaign = campaigns.find((c) => c.id === campaignId);
+  const displayText = campaigns.length === 0 ? "Belum ada kampanye" : (activeCampaign?.title ?? campaigns[0]?.title ?? "Belum ada kampanye");
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +61,7 @@ function BrandCampaignSwitcher({
         aria-expanded={open}
         className="w-full h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.08] flex items-center justify-between gap-2 text-[13px] font-medium text-[#F3F4F6] transition-colors focus-visible:outline-2 focus-visible:outline-[#C4B5FD]"
       >
-        <span className="truncate">{activeCampaign.title}</span>
+        <span className={`truncate ${campaigns.length === 0 ? 'text-[#94A3B8] italic' : ''}`}>{displayText}</span>
         <ChevronDown
           size={15}
           strokeWidth={1.75}
@@ -83,37 +78,39 @@ function BrandCampaignSwitcher({
           aria-label="Pilih kampanye"
           className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-xl bg-[#181329] border border-white/[0.10] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-1.5 space-y-0.5"
         >
-          <div className="max-h-52 overflow-y-auto space-y-0.5">
-            {items.map((camp) => {
-              const isSelected = camp.id === campaignId;
-              return (
-                <button
-                  key={camp.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setOpen(false);
-                    if (camp.id !== campaignId) {
-                      router.push(`/dashboard/campaigns/${encodeURIComponent(camp.id)}`);
-                    }
-                  }}
-                  className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-[13px] transition-colors ${
-                    isSelected
-                      ? "bg-white/[0.10] text-white font-medium"
-                      : "text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white"
-                  }`}
-                >
-                  <span className="truncate">{camp.title}</span>
-                  {isSelected ? (
-                    <Check size={14} strokeWidth={2} className="shrink-0 text-[#C4B5FD]" aria-hidden="true" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          {campaigns.length > 0 ? (
+            <div className="max-h-52 overflow-y-auto space-y-0.5">
+              {campaigns.map((camp) => {
+                const isSelected = camp.id === campaignId;
+                return (
+                  <button
+                    key={camp.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setOpen(false);
+                      if (camp.id !== campaignId) {
+                        router.push(`/dashboard/campaigns/${encodeURIComponent(camp.id)}`);
+                      }
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-[13px] transition-colors ${
+                      isSelected
+                        ? "bg-white/[0.10] text-white font-medium"
+                        : "text-[#CBD5E1] hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    <span className="truncate">{camp.title}</span>
+                    {isSelected ? (
+                      <Check size={14} strokeWidth={2} className="shrink-0 text-[#C4B5FD]" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
 
-          <div className="pt-1 mt-1 border-t border-white/[0.08]">
+          <div className={campaigns.length > 0 ? "pt-1 mt-1 border-t border-white/[0.08]" : ""}>
             <button
               type="button"
               onClick={() => {
@@ -322,6 +319,8 @@ function CreateCampaignModal({
 function BrandShellInner({ children }: { children: ReactNode }) {
   const {
     campaignId,
+    campaigns,
+    campaignsLoaded,
     searchQuery,
     setSearchQuery,
     pendingHitlCount,
@@ -330,6 +329,25 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   const [createOpen, setCreateOpen] = useState(false);
 
   const base = `/dashboard/campaigns/${campaignId}`;
+  const hasCampaigns = campaigns.length > 0;
+  const isInvalidCampaign =
+    campaignId === "demo" ||
+    campaignId === "new" ||
+    (campaignsLoaded &&
+      (campaigns.length === 0 || !campaigns.some((c) => c.id === campaignId)));
+
+  if (!campaignsLoaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <p className="text-[13px] text-[#526075]">Memuat kampanye...</p>
+      </div>
+    );
+  }
+
+  // ponytail: jika belum ada/valid campaign, skip shell agar child bisa redirect / empty state
+  if (!hasCampaigns || isInvalidCampaign) {
+    return <>{children}</>;
+  }
 
   const navGroups: SidebarNavGroup[] = [
     {
@@ -344,7 +362,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
         {
           label: "Antrean Persetujuan",
           href: `${base}/hitl`,
-          badgeText: String(pendingHitlCount).padStart(2, "0"),
+          badgeText: hasCampaigns && pendingHitlCount > 0 ? String(pendingHitlCount).padStart(2, "0") : undefined,
           badgeTone: "violet",
           icon: <ShieldCheck size={17} strokeWidth={1.5} aria-hidden="true" />,
         },
@@ -390,6 +408,8 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   return (
     <>
       <WorkspaceShell
+        logoHref="/dashboard"
+        logoLabel="Kembali ke Dashboard"
         switcherLabel="Kampanye"
         switcherSlot={
           <BrandCampaignSwitcher onOpenCreate={() => setCreateOpen(true)} />

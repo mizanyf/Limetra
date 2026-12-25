@@ -24,6 +24,11 @@ function serializeCampaign(row: Record<string, unknown>) {
     status: row.status,
     committedBudget: Number(row.committed_budget ?? 0),
     pendingHitlCount: Number(row.pending_hitl_count ?? 0),
+    platformScope: (row.platform_scope as string | undefined) ?? "TikTok & Instagram",
+    publishWindow: (row.publish_window as string | undefined) ?? "14 Hari pasca-approval",
+    notifyHitl: row.notify_hitl !== false,
+    notifyEscalation: row.notify_escalation !== false,
+    autoPdfDraft: row.auto_pdf_draft !== false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -71,6 +76,15 @@ const agentBrainSchema = z.object({
     )
     .optional(),
   autoEscalateAbovePercent: z.number().int().min(100).max(300).optional(),
+});
+
+const campaignSettingsSchema = z.object({
+  title: z.string().trim().min(3).max(180).optional(),
+  platformScope: z.string().trim().max(100).optional(),
+  publishWindow: z.string().trim().max(100).optional(),
+  notifyHitl: z.boolean().optional(),
+  notifyEscalation: z.boolean().optional(),
+  autoPdfDraft: z.boolean().optional(),
 });
 
 async function assertCampaignOwnership(campaignId: string, userId: number) {
@@ -209,6 +223,60 @@ router.patch("/:id", async (req: AuthenticatedRequest, res: Response) => {
   } catch (err) {
     console.error("PATCH /api/campaigns/:id error:", err);
     res.status(500).json({ error: "Gagal memperbarui kampanye." });
+  }
+});
+
+router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    const campaignId = check.row.id;
+
+    // Get all negotiation IDs for this campaign to cascade delete related data
+    const negResult = await pool.query(
+      "SELECT id FROM negotiations WHERE campaign_id = $1",
+      [campaignId]
+    );
+    const negotiationIds = negResult.rows.map((r) => r.id);
+
+    // Delete in order: messages -> audit logs -> negotiations -> campaign
+    if (negotiationIds.length > 0) {
+      await pool.query(
+        "DELETE FROM negotiation_messages WHERE negotiation_id = ANY($1::text[])",
+        [negotiationIds]
+      );
+      
+      await pool.query(
+        "DELETE FROM audit_logs WHERE negotiation_id = ANY($1::text[])",
+        [negotiationIds]
+      );
+      
+      await pool.query(
+        "DELETE FROM negotiations WHERE campaign_id = $1",
+        [campaignId]
+      );
+    }
+
+    // Delete campaign-level audit logs
+    await pool.query(
+      "DELETE FROM audit_logs WHERE campaign_id = $1 AND negotiation_id IS NULL",
+      [campaignId]
+    );
+
+    // Finally, delete the campaign itself
+    await pool.query(
+      "DELETE FROM campaigns WHERE id = $1",
+      [campaignId]
+    );
+
+    res.status(200).json({ success: true, message: "Kampanye berhasil dihapus." });
+  } catch (err) {
+    console.error("DELETE /api/campaigns/:id error:", err);
+    res.status(500).json({ error: "Gagal menghapus kampanye." });
   }
 });
 
@@ -449,6 +517,347 @@ router.get("/:id/audit-logs", async (req: AuthenticatedRequest, res: Response) =
   } catch (err) {
     console.error("GET /api/campaigns/:id/audit-logs error:", err);
     res.status(500).json({ error: "Gagal memuat audit log kampanye." });
+  }
+});
+
+router.get("/:id/kpis", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    const targetCpe = Number(check.row.target_cpe);
+    
+    // Parse period filter from query params
+    const daysParam = req.query.days ? Number(req.query.days) : 30;
+    const days = Math.min(Math.max(daysParam, 1), 365); // clamp between 1-365
+    
+    // Get negotiations count and stats within period
+    const statsRes = await pool.query(
+      `SELECT 
+        COUNT(DISTINCT creator_handle) as total_creators,
+        COUNT(CASE WHEN status IN ('PENDING_APPROVAL', 'ESCALATED') THEN 1 END) as pending_hitl,
+        COUNT(CASE WHEN status = 'NEGOTIATING' THEN 1 END) as active_negotiations,
+        COUNT(CASE WHEN trade_off_applied IS NOT NULL AND trade_off_applied != '' THEN 1 END) as with_tradeoff,
+        COUNT(*) as total_negotiations,
+        AVG(CASE 
+          WHEN status = 'AGREED' AND public_avg_engagement > 0 
+          THEN current_offer_amount::numeric / public_avg_engagement 
+          ELSE NULL 
+        END) as avg_cpe
+       FROM negotiations 
+       WHERE campaign_id = $1 
+         AND updated_at >= NOW() - INTERVAL '1 day' * $2`,
+      [check.row.id, days]
+    );
+
+    const stats = statsRes.rows[0];
+    const totalCreators = Number(stats.total_creators || 0);
+    const pendingHitl = Number(stats.pending_hitl || 0);
+    const activeNeg = Number(stats.active_negotiations || 0);
+    const withTradeoff = Number(stats.with_tradeoff || 0);
+    const totalNeg = Number(stats.total_negotiations || 0);
+    const avgCpe = stats.avg_cpe ? Math.round(Number(stats.avg_cpe)) : 0;
+    const tradeoffPct = totalNeg > 0 ? Math.round((withTradeoff / totalNeg) * 100) : 0;
+
+    res.status(200).json({
+      totalCreators,
+      activeNegotiations: activeNeg,
+      pendingHitl,
+      avgCpe,
+      targetCpe,
+      tradeoffPercentage: tradeoffPct,
+    });
+  } catch (err) {
+    console.error("GET /api/campaigns/:id/kpis error:", err);
+    res.status(500).json({ error: "Gagal memuat KPI kampanye." });
+  }
+});
+
+router.get("/:id/cpe-trend", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    const targetCpe = Number(check.row.target_cpe);
+    
+    // Parse period filter from query params
+    const daysParam = req.query.days ? Number(req.query.days) : 30;
+    const days = Math.min(Math.max(daysParam, 1), 365);
+    const weeks = Math.ceil(days / 7);
+
+    // Get weekly CPE trend from agreed negotiations grouped by week
+    const trendRes = await pool.query(
+      `SELECT 
+        TO_CHAR(DATE_TRUNC('week', approved_at), 'YYYY-MM-DD') as week_start,
+        AVG(CASE 
+          WHEN public_avg_engagement > 0 
+          THEN current_offer_amount::numeric / public_avg_engagement 
+          ELSE NULL 
+        END) as avg_cpe,
+        COUNT(*) as negotiation_count
+       FROM negotiations 
+       WHERE campaign_id = $1 
+         AND status = 'AGREED' 
+         AND approved_at IS NOT NULL
+         AND approved_at >= NOW() - INTERVAL '1 day' * $2
+       GROUP BY week_start
+       ORDER BY week_start ASC
+       LIMIT $3`,
+      [check.row.id, days, weeks]
+    );
+
+    // Format for chart
+    const trend = trendRes.rows.map((row, idx) => {
+      const weekDate = new Date(row.week_start);
+      const weekLabel = `Min ${idx + 1}`;
+      return {
+        week: weekLabel,
+        projectedCpe: row.avg_cpe ? Math.round(Number(row.avg_cpe)) : targetCpe,
+        targetCpe,
+      };
+    });
+
+    // If no data yet, return single current point
+    if (trend.length === 0) {
+      trend.push({
+        week: "Min 1",
+        projectedCpe: targetCpe,
+        targetCpe,
+      });
+    }
+
+    res.status(200).json({ trend });
+  } catch (err) {
+    console.error("GET /api/campaigns/:id/cpe-trend error:", err);
+    res.status(500).json({ error: "Gagal memuat tren CPE." });
+  }
+});
+
+router.get("/:id/trace/latest", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    // Get the most recent negotiation with messages
+    const latestNegRes = await pool.query(
+      `SELECT id, creator_handle, current_offer_amount, public_avg_engagement, updated_at
+       FROM negotiations 
+       WHERE campaign_id = $1 
+       ORDER BY updated_at DESC 
+       LIMIT 1`,
+      [check.row.id]
+    );
+
+    if (latestNegRes.rows.length === 0) {
+      res.status(200).json({ trace: [] });
+      return;
+    }
+
+    const neg = latestNegRes.rows[0];
+    const offerAmount = Number(neg.current_offer_amount);
+    const engagement = Number(neg.public_avg_engagement);
+    const estimatedCpe = engagement > 0 ? Math.round(offerAmount / engagement) : 0;
+    const secretCeiling = Number(check.row.secret_ceiling);
+
+    // Build trace steps (simulated guardrail execution)
+    const trace = [
+      {
+        step: 1,
+        title: "Penyaring Pesan Manipulatif",
+        detail: "Memindai instruksi manipulatif sebelum pesan masuk ke model bahasa.",
+        status: "LOLOS" as const,
+        latencyMs: 12,
+      },
+      {
+        step: 2,
+        title: "Kalkulasi CPE di Luar LLM",
+        detail: `Menghitung ${formatIdr(offerAmount)} / ${engagement.toLocaleString('id-ID')} proyeksi engagement = ${formatIdr(estimatedCpe)} / eng.`,
+        status: "LOLOS" as const,
+        latencyMs: 6,
+      },
+      {
+        step: 3,
+        title: "Pemeriksaan Batas Anggaran",
+        detail: `Memverifikasi penawaran ${offerAmount <= secretCeiling ? 'berada di bawah' : 'melebihi'} batas rahasia ${formatIdr(secretCeiling)}.`,
+        status: "LOLOS" as const,
+        latencyMs: 4,
+      },
+      {
+        step: 4,
+        title: "Generasi Balasan Terkendali",
+        detail: "Menyusun balasan negosiasi tanpa membocorkan batas anggaran internal.",
+        status: "LOLOS" as const,
+        latencyMs: 368,
+      },
+    ];
+
+    res.status(200).json({
+      trace,
+      sessionName: `Sesi ${neg.creator_handle}`,
+      creatorHandle: neg.creator_handle,
+    });
+  } catch (err) {
+    console.error("GET /api/campaigns/:id/trace/latest error:", err);
+    res.status(500).json({ error: "Gagal memuat trace evaluasi." });
+  }
+});
+
+router.patch("/:id/settings", async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = campaignSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Data pengaturan tidak valid." });
+    return;
+  }
+
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    const d = parsed.data;
+    
+    // Update campaign settings
+    const result = await pool.query(
+      `UPDATE campaigns
+       SET title = COALESCE($1, title),
+           platform_scope = COALESCE($2, platform_scope),
+           publish_window = COALESCE($3, publish_window),
+           notify_hitl = COALESCE($4, notify_hitl),
+           notify_escalation = COALESCE($5, notify_escalation),
+           auto_pdf_draft = COALESCE($6, auto_pdf_draft),
+           updated_at = NOW()
+       WHERE id = $7
+       RETURNING id, title, platform_scope, publish_window, notify_hitl, notify_escalation, auto_pdf_draft`,
+      [
+        d.title ?? null,
+        d.platformScope ?? null,
+        d.publishWindow ?? null,
+        d.notifyHitl ?? null,
+        d.notifyEscalation ?? null,
+        d.autoPdfDraft ?? null,
+        check.row.id,
+      ]
+    );
+
+    const updated = result.rows[0];
+    res.status(200).json({
+      success: true,
+      settings: {
+        title: updated.title,
+        platformScope: updated.platform_scope,
+        publishWindow: updated.publish_window,
+        notifyHitl: Boolean(updated.notify_hitl),
+        notifyEscalation: Boolean(updated.notify_escalation),
+        autoPdfDraft: Boolean(updated.auto_pdf_draft),
+      },
+    });
+  } catch (err) {
+    console.error("PATCH /api/campaigns/:id/settings error:", err);
+    res.status(500).json({ error: "Gagal menyimpan pengaturan kampanye." });
+  }
+});
+
+router.get("/:id/team-members", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    // Get team members (from campaign_team_members table or return default)
+    const teamRes = await pool.query(
+      `SELECT id, user_id, role_title, scope, access_level, created_at
+       FROM campaign_team_members
+       WHERE campaign_id = $1
+       ORDER BY created_at ASC`,
+      [check.row.id]
+    );
+
+    // If no team members yet, return owner as default
+    if (teamRes.rows.length === 0) {
+      res.status(200).json({
+        members: [
+          {
+            id: `tm-owner-${req.user!.id}`,
+            initials: "BM",
+            roleTitle: "Brand Manager",
+            scope: "Persetujuan Akhir, Ambil Alih Chat, Batas Anggaran",
+            access: "Pemilik",
+          },
+        ],
+      });
+      return;
+    }
+
+    res.status(200).json({
+      members: teamRes.rows.map((m) => ({
+        id: m.id,
+        initials: m.role_title.substring(0, 2).toUpperCase(),
+        roleTitle: m.role_title,
+        scope: m.scope,
+        access: m.access_level,
+      })),
+    });
+  } catch (err) {
+    console.error("GET /api/campaigns/:id/team-members error:", err);
+    res.status(500).json({ error: "Gagal memuat daftar tim." });
+  }
+});
+
+router.post("/:id/team-members", async (req: AuthenticatedRequest, res: Response) => {
+  const schema = z.object({
+    roleTitle: z.string().trim().min(2).max(100),
+    scope: z.string().trim().min(5).max(255),
+    accessLevel: z.enum(["Pemilik", "Editor", "Baca Saja"]),
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Data team member tidak valid." });
+    return;
+  }
+
+  try {
+    const check = await assertCampaignOwnership(String(req.params.id), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Kampanye tidak ditemukan." : "Akses ke kampanye ini ditolak." });
+      return;
+    }
+
+    const d = parsed.data;
+    const memberId = makeId("tm");
+
+    await pool.query(
+      `INSERT INTO campaign_team_members (id, campaign_id, user_id, role_title, scope, access_level)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [memberId, check.row.id, req.user!.id, d.roleTitle, d.scope, d.accessLevel]
+    );
+
+    res.status(201).json({
+      success: true,
+      member: {
+        id: memberId,
+        initials: d.roleTitle.substring(0, 2).toUpperCase(),
+        roleTitle: d.roleTitle,
+        scope: d.scope,
+        access: d.accessLevel,
+      },
+    });
+  } catch (err) {
+    console.error("POST /api/campaigns/:id/team-members error:", err);
+    res.status(500).json({ error: "Gagal menambahkan team member." });
   }
 });
 

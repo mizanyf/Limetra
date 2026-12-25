@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { BRAND_CPE_TREND } from "@/lib/mock/brand.mock";
+import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 import { formatIdr } from "@/lib/mock/types";
 
 interface TooltipPayloadItem {
@@ -44,6 +44,25 @@ function CustomCpeTooltip({
 }
 
 export function BrandCpeChart() {
+  const { cpeTrend, kpis } = useBrandPortal();
+  
+  // Use data from API, fallback to single point if empty
+  const chartData = cpeTrend.length > 0 
+    ? cpeTrend 
+    : kpis 
+      ? [{ week: "Min 1", projectedCpe: kpis.targetCpe, targetCpe: kpis.targetCpe }]
+      : [{ week: "Min 1", projectedCpe: 500, targetCpe: 500 }];
+
+  const targetCpe = kpis?.targetCpe || 500;
+
+  // Calculate Y-axis domain based on data
+  const allValues = chartData.map(d => d.projectedCpe);
+  const minValue = Math.min(...allValues, targetCpe);
+  const maxValue = Math.max(...allValues, targetCpe);
+  const padding = (maxValue - minValue) * 0.2 || 50;
+  const yMin = Math.floor((minValue - padding) / 50) * 50;
+  const yMax = Math.ceil((maxValue + padding) / 50) * 50;
+
   return (
     <div className="h-full rounded-[14px] bg-white border border-[#EAECEF] p-5 flex flex-col justify-between">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
@@ -52,7 +71,9 @@ export function BrandCpeChart() {
             Tren Biaya per Interaksi (CPE)
           </h2>
           <p className="text-[12px] text-[#526075] mt-0.5">
-            Rata-rata CPE mingguan terjaga di bawah target Rp 500
+            {cpeTrend.length > 0 
+              ? `Rata-rata CPE mingguan terjaga di ${kpis?.avgCpe ? `sekitar ${formatIdr(kpis.avgCpe)}` : 'bawah target'}`
+              : 'Belum ada data tren CPE untuk kampanye ini'}
           </p>
         </div>
         <div className="flex items-center gap-4 text-[11px] font-medium">
@@ -62,7 +83,7 @@ export function BrandCpeChart() {
           </span>
           <span className="inline-flex items-center gap-1.5 text-[#526075]">
             <span className="w-2.5 h-0.5 border-t border-dashed border-[#94A3B8]" />
-            Batas Target Rp 500
+            Batas Target {formatIdr(targetCpe)}
           </span>
         </div>
       </div>
@@ -70,7 +91,7 @@ export function BrandCpeChart() {
       <div className="w-full h-[230px] min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
-            data={BRAND_CPE_TREND}
+            data={chartData}
             margin={{ top: 16, right: 16, left: 0, bottom: 4 }}
           >
             <defs>
@@ -95,8 +116,7 @@ export function BrandCpeChart() {
             />
 
             <YAxis
-              domain={[400, 550]}
-              ticks={[400, 450, 500, 550]}
+              domain={[yMin, yMax]}
               axisLine={false}
               tickLine={false}
               width={56}
@@ -115,7 +135,7 @@ export function BrandCpeChart() {
             />
 
             <ReferenceLine
-              y={500}
+              y={targetCpe}
               stroke="#94A3B8"
               strokeWidth={1.25}
               strokeDasharray="4 4"

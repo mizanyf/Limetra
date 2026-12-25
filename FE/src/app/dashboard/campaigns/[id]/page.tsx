@@ -1,13 +1,10 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Check, Copy, ExternalLink, Plus, X } from "lucide-react";
-import {
-  BRAND_KPIS,
-  BRAND_TRADEOFF_SUMMARY,
-  type BrandNegotiationSession,
-} from "@/lib/mock/brand.mock";
+import type { BrandNegotiationSession } from "@/lib/mock/brand.mock";
 import { formatIdr } from "@/lib/mock/types";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";
@@ -21,38 +18,24 @@ const DELIVERABLE_PRESETS = [
 ];
 
 export default function BrandCampaignOverviewPage() {
+  const router = useRouter();
   const {
     campaignId,
+    campaigns,
+    campaignsLoaded,
     searchQuery,
     setSearchQuery,
     sessions,
-    pendingHitlCount,
+    kpis,
+    isLoading,
     takeoverSessionById,
   } = useBrandPortal();
 
-  const [validating, setValidating] = useState(true);
-  const [campaignValid, setCampaignValid] = useState(false);
-
-  // Validate campaign exists
-  useEffect(() => {
-    async function validateCampaign() {
-      try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/api/campaigns/${encodeURIComponent(campaignId)}`, {
-          credentials: "include"
-        });
-        if (res.ok) {
-          setCampaignValid(true);
-        } else {
-          window.location.replace('/dashboard');
-        }
-      } catch {
-        window.location.replace('/dashboard');
-      } finally {
-        setValidating(false);
-      }
-    }
-    validateCampaign();
-  }, [campaignId]);
+  const isInvalidCampaign =
+    campaignId === "demo" ||
+    campaignId === "new" ||
+    (campaignsLoaded &&
+      (campaigns.length === 0 || !campaigns.some((c) => c.id === campaignId)));
 
   const [period, setPeriod] = useState("30 Hari Terakhir");
 
@@ -84,22 +67,73 @@ export default function BrandCampaignOverviewPage() {
     return () => window.removeEventListener("keydown", handleEsc);
   }, [inviteOpen, takeoverTarget]);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  // Redirect invalid / placeholder campaign ids to /dashboard so empty state can render
+  useEffect(() => {
+    if (isInvalidCampaign) {
+      router.replace("/dashboard");
+    }
+  }, [isInvalidCampaign, router]);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^@/, '');
   const filteredSessions = sessions.filter((item) => {
     if (!normalizedQuery) return true;
+    const normalizedHandle = item.creatorHandle.toLowerCase().replace(/^@/, '');
     return (
       item.sessionName.toLowerCase().includes(normalizedQuery) ||
+      normalizedHandle.includes(normalizedQuery) ||
       item.creatorHandle.toLowerCase().includes(normalizedQuery) ||
       item.status.toLowerCase().includes(normalizedQuery) ||
       item.tradeOff.toLowerCase().includes(normalizedQuery)
     );
   });
 
-  const kpis = BRAND_KPIS.map((kpi) =>
-    kpi.id === "kpi-hitl"
-      ? { ...kpi, value: String(pendingHitlCount).padStart(2, "0") }
-      : kpi
-  );
+  // Build KPI cards from real data
+  const kpiCards = kpis ? [
+    {
+      id: "kpi-creators",
+      label: "Total Kreator",
+      value: String(kpis.totalCreators),
+      sublabel: kpis.activeNegotiations > 0 ? `+${kpis.activeNegotiations} sesi aktif` : "Belum ada sesi",
+      tone: "violet" as const,
+    },
+    {
+      id: "kpi-hitl",
+      label: "Menunggu Persetujuan",
+      value: String(kpis.pendingHitl).padStart(2, "0"),
+      sublabel: kpis.pendingHitl > 0 ? "Perlu persetujuan manual" : "Tidak ada antrean",
+      tone: kpis.pendingHitl > 0 ? "amber" as const : "slate" as const,
+    },
+    {
+      id: "kpi-cpe",
+      label: "Avg CPE Tervalidasi",
+      value: kpis.avgCpe > 0 ? formatIdr(kpis.avgCpe) : "—",
+      sublabel: `Target maks. ${formatIdr(kpis.targetCpe)}`,
+      tone: (kpis.avgCpe > 0 && kpis.avgCpe <= kpis.targetCpe) ? "emerald" as const : "slate" as const,
+    },
+    {
+      id: "kpi-tradeoff",
+      label: "Benefit Non-Tunai",
+      value: kpis.tradeoffPercentage > 0 ? `${kpis.tradeoffPercentage}%` : "0%",
+      sublabel: "Kompensasi non-tunai",
+      tone: "slate" as const,
+    },
+  ] : [];
+
+  // Calculate trade-off summary from sessions
+  const tradeoffMap = new Map<string, number>();
+  sessions.forEach(session => {
+    if (session.tradeOff && session.tradeOff !== "Belum ada" && session.tradeOff !== "Tidak ada") {
+      tradeoffMap.set(session.tradeOff, (tradeoffMap.get(session.tradeOff) || 0) + 1);
+    }
+  });
+
+  const totalWithTradeoff = Array.from(tradeoffMap.values()).reduce((sum, count) => sum + count, 0);
+  const tradeoffSummary = Array.from(tradeoffMap.entries()).map(([label, count]) => ({
+    id: label.toLowerCase().replace(/\s+/g, '-'),
+    label,
+    sessionCount: count,
+    percentage: totalWithTradeoff > 0 ? Math.round((count / totalWithTradeoff) * 100) : 0,
+  })).sort((a, b) => b.percentage - a.percentage);
 
   function openInviteModal() {
     setInviteError("");
@@ -156,16 +190,14 @@ export default function BrandCampaignOverviewPage() {
     setTakeoverTarget(null);
   }
 
-  if (validating) {
+  if (!campaignsLoaded || isInvalidCampaign) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <p className="text-slate-600">Memvalidasi kampanye...</p>
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <p className="text-[13px] text-[#526075]">
+          {isInvalidCampaign ? "Mengalihkan ke dashboard..." : "Memuat kampanye..."}
+        </p>
       </div>
     );
-  }
-
-  if (!campaignValid) {
-    return null; // Will redirect
   }
 
   return (
@@ -211,15 +243,30 @@ export default function BrandCampaignOverviewPage() {
         aria-label="Ringkasan metrik kampanye"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
-        {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.id}
-            label={kpi.label}
-            value={kpi.value}
-            sublabel={kpi.sublabel}
-            tone={kpi.tone}
-          />
-        ))}
+        {isLoading ? (
+          // Loading skeleton for KPI cards
+          Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="rounded-[14px] bg-white border border-[#EAECEF] p-4 space-y-3 animate-pulse">
+              <div className="h-3 bg-slate-200 rounded w-24" />
+              <div className="h-8 bg-slate-200 rounded w-16" />
+              <div className="h-3 bg-slate-200 rounded w-32" />
+            </div>
+          ))
+        ) : kpiCards.length > 0 ? (
+          kpiCards.map((kpi) => (
+            <KpiCard
+              key={kpi.id}
+              label={kpi.label}
+              value={kpi.value}
+              sublabel={kpi.sublabel}
+              tone={kpi.tone}
+            />
+          ))
+        ) : (
+          <div className="col-span-full rounded-[14px] bg-white border border-[#EAECEF] p-6 text-center">
+            <p className="text-[13px] text-[#526075]">Belum ada metrik kampanye untuk ditampilkan.</p>
+          </div>
+        )}
       </section>
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
@@ -238,46 +285,69 @@ export default function BrandCampaignOverviewPage() {
             </p>
           </div>
 
-          <div className="space-y-4">
-            {BRAND_TRADEOFF_SUMMARY.map((item) => (
-              <div key={item.id} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <span className="font-medium text-[#111827] truncate">
-                    {item.label}
-                  </span>
-                  <span className="font-semibold text-[#5B21B6] tabular-nums shrink-0">
-                    {item.percentage}% ({item.sessionCount} sesi)
-                  </span>
+          {tradeoffSummary.length > 0 ? (
+            <>
+              <div className="space-y-4">
+                {tradeoffSummary.map((item) => (
+                  <div key={item.id} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="font-medium text-[#111827] truncate">
+                        {item.label}
+                      </span>
+                      <span className="font-semibold text-[#5B21B6] tabular-nums shrink-0">
+                        {item.percentage}% ({item.sessionCount} sesi)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#EEF0F6] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#6D28D9]"
+                        style={{ width: `${item.percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <div className="border-t border-[#F1F3F7] pt-3.5">
+                  <p className="text-[12px] leading-relaxed text-[#475569]">
+                    <span className="font-semibold text-[#111827] block mb-1">
+                      Penghematan Tunai
+                    </span>
+                    {totalWithTradeoff} dari {sessions.length} negosiasi menggunakan benefit non-tunai untuk menjaga CPE tetap rendah.
+                  </p>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[#EEF0F6] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#6D28D9]"
-                    style={{ width: `${item.percentage}%` }}
-                  />
+
+                <div className="border-t border-[#F1F3F7] pt-3 flex items-center justify-between gap-3 text-[12px]">
+                  <span className="text-[#526075]">Atur benefit & batas tawar</span>
+                  <Link
+                    href={`/dashboard/campaigns/${campaignId}/agent-brain`}
+                    className="font-semibold text-[#5B21B6] hover:underline whitespace-nowrap"
+                  >
+                    Atur Negosiasi
+                  </Link>
                 </div>
               </div>
-            ))}
-          </div>
-
-          <div className="space-y-3.5 pt-1">
-            <div className="border-t border-[#F1F3F7] pt-3.5 text-[12px] leading-relaxed text-[#475569]">
-              <span className="font-semibold text-[#111827]">
-                Penghematan Tunai:
-              </span>{" "}
-              8 dari 12 negosiasi tetap di bawah target CPE berkat tambahan
-              benefit non-tunai.
-            </div>
-
-            <div className="pt-3 border-t border-[#F1F3F7] flex items-center justify-between text-[12px]">
-              <span className="text-[#526075]">Atur benefit & batas tawar</span>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
+              <div className="w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center mb-3">
+                <span className="text-2xl">📊</span>
+              </div>
+              <p className="text-[13px] font-medium text-[#111827] mb-1">
+                Belum Ada Benefit Non-Tunai
+              </p>
+              <p className="text-[12px] text-[#526075] mb-4">
+                Benefit akan muncul setelah ada negosiasi yang menggunakan trade-off.
+              </p>
               <Link
                 href={`/dashboard/campaigns/${campaignId}/agent-brain`}
-                className="font-semibold text-[#5B21B6] hover:underline"
+                className="text-[12px] font-semibold text-[#5B21B6] hover:underline"
               >
-                Atur Negosiasi
+                Atur Aturan Trade-Off
               </Link>
             </div>
-          </div>
+          )}
         </div>
       </section>
 
@@ -313,22 +383,72 @@ export default function BrandCampaignOverviewPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F3F7] text-[13px]">
-              {filteredSessions.length === 0 ? (
+              {isLoading ? (
+                // Loading skeleton for table rows
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <tr key={idx} className="animate-pulse">
+                    <td className="py-3.5 px-5">
+                      <div className="h-4 bg-slate-200 rounded w-32" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-6 bg-slate-200 rounded-full w-24" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 bg-slate-200 rounded w-24" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 bg-slate-200 rounded w-20" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 bg-slate-200 rounded w-28" />
+                    </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <div className="h-4 bg-slate-200 rounded w-16 ml-auto" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredSessions.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="py-10 px-5 text-center text-[#526075] space-y-2"
+                    className="py-10 px-5 text-center space-y-3"
                   >
-                    <p>
-                      Tidak ada sesi yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="text-[12px] font-semibold text-[#5B21B6] hover:underline"
-                    >
-                      Tampilkan semua sesi
-                    </button>
+                    {searchQuery.trim() ? (
+                      <>
+                        <p className="text-[#526075]">
+                          Tidak ada sesi yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          className="text-[12px] font-semibold text-[#5B21B6] hover:underline"
+                        >
+                          Tampilkan semua sesi
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex justify-center mb-3">
+                          <div className="w-12 h-12 rounded-full bg-[#F3F4F6] flex items-center justify-center">
+                            <span className="text-2xl">💬</span>
+                          </div>
+                        </div>
+                        <p className="text-[13px] font-medium text-[#111827]">
+                          Belum Ada Negosiasi
+                        </p>
+                        <p className="text-[12px] text-[#526075] max-w-sm mx-auto">
+                          Undang kreator pertama untuk memulai negosiasi otomatis dengan AI guardrail.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={openInviteModal}
+                          className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-[#6D28D9] px-4 text-[12px] font-semibold text-white hover:bg-[#5B21B6] transition-colors mt-2"
+                        >
+                          <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                          <span>Undang Kreator</span>
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (

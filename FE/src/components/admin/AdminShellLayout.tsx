@@ -71,6 +71,8 @@ function AdminShellInner({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceShell
+      logoHref="/admin"
+      logoLabel="Kembali ke Konsol Admin"
       switcherLabel={
         globalKillSwitchOn ? "AI Ops (Dijeda Global)" : "AI Ops Production"
       }

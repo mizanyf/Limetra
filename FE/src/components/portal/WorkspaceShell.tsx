@@ -31,6 +31,8 @@ export interface SidebarNavGroup {
 }
 
 interface WorkspaceShellProps {
+  logoHref?: string;
+  logoLabel?: string;
   switcherLabel: string;
   switcherDot?: "emerald" | "rose";
   switcherSlot?: ReactNode;
@@ -50,6 +52,8 @@ interface WorkspaceShellProps {
 }
 
 export function WorkspaceShell({
+  logoHref = "/",
+  logoLabel = "Kembali ke Beranda Limetra",
   switcherLabel,
   switcherDot,
   switcherSlot,
@@ -122,14 +126,14 @@ export function WorkspaceShell({
             }`}
           >
             <Link
-              href="/"
-              title={isIconOnly ? "Kembali ke Beranda Limetra" : undefined}
+              href={logoHref}
+              title={isIconOnly ? logoLabel : undefined}
               className={
                 isIconOnly
                   ? "flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD] rounded-md"
                   : "inline-flex h-10 items-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4B5FD]"
               }
-              aria-label="Kembali ke Beranda Limetra"
+              aria-label={logoLabel}
             >
               {isIconOnly ? (
                 <Image

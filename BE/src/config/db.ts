@@ -55,6 +55,22 @@ export async function initDatabase(): Promise<void> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS campaign_team_members (
+      id VARCHAR(40) PRIMARY KEY,
+      campaign_id VARCHAR(40) NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role_title VARCHAR(120) NOT NULL,
+      scope TEXT NOT NULL,
+      access_level VARCHAR(32) NOT NULL DEFAULT 'Editor',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS platform_scope VARCHAR(100) NOT NULL DEFAULT 'TikTok & Instagram';
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS publish_window VARCHAR(100) NOT NULL DEFAULT '14 Hari pasca-approval';
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS notify_hitl BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS notify_escalation BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS auto_pdf_draft BOOLEAN NOT NULL DEFAULT TRUE;
+
     CREATE TABLE IF NOT EXISTS negotiations (
       id VARCHAR(40) PRIMARY KEY,
       campaign_id VARCHAR(40) NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
