@@ -137,6 +137,19 @@ export default function BrandSettingsPage() {
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
 
+  // --- Akun Saya ---
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileSuccess, setProfileSuccess] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pwdLoading, setPwdLoading] = useState(false);
+  const [pwdError, setPwdError] = useState("");
+  const [pwdSuccess, setPwdSuccess] = useState(false);
+
   // Sync campaign fields from context
   useEffect(() => {
     if (!currentCampaign) return;
@@ -157,6 +170,32 @@ export default function BrandSettingsPage() {
       setAutoPdfDraft(currentCampaign.autoPdfDraft);
     }
   }, [currentCampaign]);
+
+  // Fetch logged-in user profile
+  useEffect(() => {
+    let active = true;
+    async function fetchProfile() {
+      try {
+        const res = await apiFetch("/api/auth/me");
+        if (!active) return;
+        if (res.status === 401) {
+          handleUnauthorized(router);
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.user) {
+          setProfileName(data.user.fullName || "");
+          setProfileEmail(data.user.email || "");
+        }
+      } catch {
+        if (!active) return;
+      }
+    }
+    fetchProfile();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   // Fetch team members
   useEffect(() => {
@@ -256,6 +295,70 @@ export default function BrandSettingsPage() {
     }
   }
 
+  async function handleUpdateProfile() {
+    if (profileLoading) return;
+    setProfileLoading(true);
+    setProfileError("");
+    setProfileSuccess(false);
+
+    try {
+      const res = await apiFetch("/api/auth/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ name: profileName.trim() }),
+      });
+
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setProfileSuccess(true);
+        setTimeout(() => setProfileSuccess(false), 3000);
+      } else {
+        setProfileError(data.error || "Gagal memperbarui profil.");
+      }
+    } catch {
+      setProfileError("Tidak dapat terhubung ke server.");
+    } finally {
+      setProfileLoading(false);
+    }
+  }
+
+  async function handleChangePassword() {
+    if (pwdLoading) return;
+    setPwdLoading(true);
+    setPwdError("");
+    setPwdSuccess(false);
+
+    try {
+      const res = await apiFetch("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPwdSuccess(true);
+        setCurrentPassword("");
+        setNewPassword("");
+        setTimeout(() => setPwdSuccess(false), 3000);
+      } else {
+        setPwdError(data.error || "Gagal memperbarui kata sandi.");
+      }
+    } catch {
+      setPwdError("Tidak dapat terhubung ke server.");
+    } finally {
+      setPwdLoading(false);
+    }
+  }
+
   async function handleDeleteCampaign() {
     if (deleting) return;
     setDeleteError("");
@@ -293,11 +396,135 @@ export default function BrandSettingsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 space-y-5">
-          <section className="rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
-            <div className="pb-3 border-b border-[#F1F3F7]">
-              <h2 className="text-[14px] font-semibold text-[#111827]">
-                Informasi Kampanye
-              </h2>
+            {/* Akun Saya - Edit Profil */}
+            <section className="rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
+              <div className="pb-3 border-b border-[#F1F3F7]">
+                <h2 className="text-[14px] font-semibold text-[#111827]">
+                  Akun Saya
+                </h2>
+                <p className="text-[12px] text-[#526075] mt-0.5">
+                  Perbarui nama lengkap dan lihat email akun Anda.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1.5 sm:col-span-2">
+                  <span className="text-[12px] font-medium text-[#475569]">
+                    Nama Lengkap
+                  </span>
+                  <input
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    disabled={profileLoading}
+                    className={`w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13.5px] font-medium text-[#111827] focus:border-[#6D28D9] focus:outline-none ${
+                      profileLoading ? "opacity-70 cursor-not-allowed" : ""
+                    }`}
+                  />
+                </label>
+                <label className="block space-y-1.5 sm:col-span-2">
+                  <span className="text-[12px] font-medium text-[#475569]">
+                    Email
+                  </span>
+                  <input
+                    type="email"
+                    value={profileEmail}
+                    readOnly
+                    className="w-full h-10 rounded-[10px] border border-transparent bg-[#F9FAFB] px-3.5 text-[13.5px] text-[#111827]"
+                  />
+                </label>
+              </div>
+
+              {profileError ? (
+                <p role="alert" className="text-[12px] font-medium text-[#BE123C]">
+                  {profileError}
+                </p>
+              ) : null}
+              {profileSuccess ? (
+                <p className="text-[12px] font-medium text-[#047857]">
+                  Profil berhasil diperbarui.
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={handleUpdateProfile}
+                disabled={profileLoading}
+                className="min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {profileLoading ? "Menyimpan..." : "Simpan Nama"}
+              </button>
+            </section>
+
+            {/* Ganti Kata Sandi */}
+            <section className="rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
+              <div className="pb-3 border-b border-[#F1F3F7]">
+                <h2 className="text-[14px] font-semibold text-[#111827]">
+                  Ganti Kata Sandi
+                </h2>
+                <p className="text-[12px] text-[#526075] mt-0.5">
+                  Masukkan kata sandi saat ini dan kata sandi baru (minimal 8
+                  karakter).
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="text-[12px] font-medium text-[#475569]">
+                    Kata Sandi Saat Ini
+                  </span>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    disabled={pwdLoading}
+                    className={`w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none ${
+                      pwdLoading ? "opacity-70 cursor-not-allowed" : ""
+                    }`}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-[12px] font-medium text-[#475569]">
+                    Kata Sandi Baru
+                  </span>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    disabled={pwdLoading}
+                    className={`w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none ${
+                      pwdLoading ? "opacity-70 cursor-not-allowed" : ""
+                    }`}
+                  />
+                </label>
+              </div>
+
+              {pwdError ? (
+                <p role="alert" className="text-[12px] font-medium text-[#BE123C]">
+                  {pwdError}
+                </p>
+              ) : null}
+              {pwdSuccess ? (
+                <p className="text-[12px] font-medium text-[#047857]">
+                  Kata sandi berhasil diperbarui.
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={handleChangePassword}
+                disabled={pwdLoading}
+                className="min-h-[44px] px-4 rounded-[10px] bg-[#6D28D9] text-[13px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {pwdLoading ? "Memproses..." : "Ganti Kata Sandi"}
+              </button>
+            </section>
+
+            <section className="rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
+              <div className="pb-3 border-b border-[#F1F3F7]">
+                <h2 className="text-[14px] font-semibold text-[#111827]">
+                  Informasi Kampanye
+                </h2>
               <p className="text-[12px] text-[#526075] mt-0.5">
                 Identitas publik kampanye yang tampil pada Portal Kreator dan
                 ringkasan kontrak.

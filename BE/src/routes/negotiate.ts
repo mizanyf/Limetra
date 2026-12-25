@@ -13,6 +13,7 @@ import {
   TradeOffRule,
 } from "../guardrails/engine";
 import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
+import { sendEmailViaResend } from "../services/email";
 import { makeId } from "../utils/id";
 
 const router = Router();
@@ -382,6 +383,32 @@ router.post(
     );
 
     await client.query("COMMIT");
+
+    // Notifikasi email ke brand tentang counter-offer (fire-and-forget, non-blocking)
+    void (async () => {
+      try {
+        const brandRes = await pool.query(
+          `SELECT u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
+          [row.campaign_id]
+        );
+        const brandEmail = brandRes.rows[0]?.email;
+        if (brandEmail) {
+          await sendEmailViaResend({
+            to: brandEmail,
+            subject: `Penawaran Negosiasi Baru - ${row.campaign_title}`,
+            html: `
+              <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+                <h2 style="margin-bottom: 8px;">Penawaran Negosiasi Baru dari Kreator</h2>
+                <p style="color: #475569; font-size: 14px;">Kreator <strong>${row.creator_handle}</strong> telah mengajukan penawaran baru untuk kampanye <strong>${row.campaign_title}</strong>.</p>
+                <p style="color: #475569; font-size: 14px;">Nominal penawaran: <strong>${formatIdr(Math.round(askedAmount))}</strong> | Usulan saat ini: <strong>${formatIdr(evaluation.offerAmount)}</strong></p>
+                <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau dan merespons penawaran ini.</p>
+              </div>
+            `,
+          }).catch(() => {});
+        }
+      } catch {}
+    })();
+
     const aiReply = aiReplyRes.rows[0];
     res.status(200).json({
       status: evaluation.nextStatus,

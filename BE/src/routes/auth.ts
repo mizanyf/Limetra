@@ -4,12 +4,16 @@ import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
+import { OAuth2Client } from "google-auth-library";
 import { pool } from "../config/db";
+import { sendEmailViaResend } from "../services/email";
 import {
   COOKIE_NAME,
   extractToken,
   getJwtSecret,
+  requireAuth,
   type AuthTokenPayload,
+  type AuthenticatedRequest,
 } from "../middleware/auth";
 
 const router = Router();
@@ -363,6 +367,154 @@ router.post("/reset-password", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("Reset password error:", err);
     res.status(500).json({ error: "Gagal memperbarui kata sandi." });
+  }
+});
+
+const updateProfileSchema = z.object({
+  name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120, "Nama maksimal 120 karakter."),
+});
+
+router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Data profil tidak valid.",
+    });
+    return;
+  }
+
+  const { name } = parsed.data;
+  const userId = req.user!.id;
+
+  try {
+    const result = await pool.query<Omit<UserRow, "password_hash">>(
+      `UPDATE users SET full_name = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, full_name, brand_name, email, role, created_at`,
+      [name, userId]
+    );
+    const user = result.rows[0];
+    if (!user) {
+      res.status(404).json({ error: "Pengguna tidak ditemukan." });
+      return;
+    }
+    res.status(200).json({ status: "ok", user: serializeUser(user) });
+  } catch (err) {
+    console.error("Update profile error:", err);
+    res.status(500).json({ error: "Gagal memperbarui profil." });
+  }
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Kata sandi saat ini wajib diisi."),
+  newPassword: z.string().min(8, "Kata sandi baru minimal 8 karakter.").max(128, "Kata sandi baru maksimal 128 karakter."),
+});
+
+router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Data kata sandi tidak valid.",
+    });
+    return;
+  }
+
+  const { currentPassword, newPassword } = parsed.data;
+  const userId = req.user!.id;
+
+  try {
+    const result = await pool.query<UserRow>(
+      `SELECT id, password_hash FROM users WHERE id = $1`,
+      [userId]
+    );
+    const user = result.rows[0];
+    if (!user) {
+      res.status(404).json({ error: "Pengguna tidak ditemukan." });
+      return;
+    }
+
+    const valid = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!valid) {
+      res.status(401).json({ error: "Kata sandi saat ini tidak sesuai." });
+      return;
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await pool.query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2", [newHash, userId]);
+
+    res.status(200).json({
+      status: "ok",
+      message: "Kata sandi berhasil diperbarui.",
+    });
+  } catch (err) {
+    console.error("Change password error:", err);
+    res.status(500).json({ error: "Gagal memperbarui kata sandi." });
+  }
+});
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
+router.post("/google", async (req: Request, res: Response) => {
+  if (!process.env.GOOGLE_CLIENT_ID) {
+    res.status(503).json({ error: "Login Google belum dikonfigurasi. Silakan gunakan email dan kata sandi." });
+    return;
+  }
+
+  const { credential } = req.body;
+  if (!credential || typeof credential !== "string") {
+    res.status(400).json({ error: "Token Google tidak tersedia." });
+    return;
+  }
+
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    const payload = ticket.getPayload();
+    if (!payload) {
+      res.status(401).json({ error: "Token Google tidak valid." });
+      return;
+    }
+
+    const email = payload.email?.toLowerCase();
+    const name = (payload.name || "").trim() || "Pengguna Google";
+    if (!email) {
+      res.status(400).json({ error: "Email tidak tersedia dari akun Google." });
+      return;
+    }
+
+    const existing = await pool.query<UserRow>(
+      `SELECT id, full_name, brand_name, email, password_hash, role, created_at
+       FROM users WHERE email = $1`,
+      [email]
+    );
+
+    let user: UserRow;
+    if (existing.rows.length > 0) {
+      user = existing.rows[0];
+    } else {
+      const brandName = name.length > 0 ? name : email.split("@")[0];
+      const insertResult = await pool.query<Omit<UserRow, "password_hash">>(
+        `INSERT INTO users (full_name, brand_name, email, password_hash, role)
+         VALUES ($1, $2, $3, $4, 'brand')
+         RETURNING id, full_name, brand_name, email, role, created_at`,
+        [name, brandName, email, ""]
+      );
+      user = insertResult.rows[0] as unknown as UserRow;
+    }
+
+    const token = jwt.sign(
+      { sub: user.id, email: user.email, role: user.role } satisfies AuthTokenPayload,
+      getJwtSecret(),
+      { expiresIn: "30d" }
+    );
+
+    setAuthCookie(res, token, true);
+    res.status(200).json({ token, user: serializeUser(user) });
+  } catch (err) {
+    console.error("Google auth error:", err);
+    res.status(401).json({ error: "Gagal memverifikasi akun Google." });
   }
 });
 
