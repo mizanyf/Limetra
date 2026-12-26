@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import {
   Activity,
+  AlertCircle,
   AlertTriangle,
   Check,
   ChevronDown,
@@ -248,32 +249,40 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
-  const verificationBanner = showVerificationBanner ? (
-    <div className="sticky top-0 z-40 bg-amber-50 border-b border-amber-100 px-6 sm:px-7">
-      <div className="flex items-start gap-3 py-3">
-        <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-        <div>
-          <p className="text-[13px] font-medium text-amber-900">
-            Email Anda belum terverifikasi
-          </p>
-          <p className="text-[12px] text-amber-800 mt-0.5">
-            Verifikasi email untuk menerima notifikasi penting tentang negosiasi kampanye.
-          </p>
+  const [dismissed, setDismissed] = useState(false);
+
+  const verificationBanner =
+    showVerificationBanner && !dismissed ? (
+      <div className="sticky top-0 z-40 border-b border-slate-700/30 px-6 sm:px-7 bg-[#090514]/40 backdrop-blur-sm">
+        <div className="flex items-center justify-between gap-3 py-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+            <p className="text-[12px] text-slate-300 leading-none">
+              Email Anda belum terverifikasi.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  void apiFetch("/api/auth/resend-verification", {
+                    method: "POST",
+                  }).catch(() => {});
+                }}
+                className="ml-1 text-xs text-[#6D28D9] underline underline-offset-2 hover:text-[#A78BFA] transition-colors"
+              >
+                Kirim ulang
+              </button>
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => {
-              void apiFetch("/api/auth/resend-verification", {
-                method: "POST",
-              }).catch(() => {});
-            }}
-            className="mt-2 inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-[8px] bg-amber-600 text-[12px] font-semibold text-white hover:bg-amber-700 transition-colors"
+            onClick={() => setDismissed(true)}
+            aria-label="Tutup peringatan"
+            className="min-h-[26px] min-w-[26px] inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-300 hover:bg-white/[0.04] transition-colors"
           >
-            Kirim Ulang Verifikasi
+            ×
           </button>
         </div>
       </div>
-    </div>
-  ) : null;
+    ) : null;
 
   const navGroups: SidebarNavGroup[] = [
     {
