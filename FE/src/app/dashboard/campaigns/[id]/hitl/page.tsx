@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Lock, ShieldCheck, UserCheck } from "lucide-react";
-import { formatIdr, formatNumberId } from "@/lib/mock/types";
+import { formatIdr, formatNumberId } from "@/lib/format";
 import { StatusPill } from "@/components/portal/StatusPill";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";

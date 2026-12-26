@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { API_BASE, apiFetch } from "@/lib/api";
 import { formatWibTime, getCurrentWibTime } from "@/lib/format";
-import { formatIdr, formatNumberId, type ContractStatus } from "@/lib/mock/types";
+import { formatIdr, formatNumberId } from "@/lib/format";
+import type { ContractStatus } from "@/types/limetra";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 
 interface KreatorPortalClientProps {

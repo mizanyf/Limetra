@@ -19,8 +19,8 @@ export async function seedDefaults(): Promise<void> {
   } else {
     const hash = await bcrypt.hash("limetra123", 10);
     const created = await pool.query(
-      `INSERT INTO users (full_name, brand_name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4, 'brand')
+      `INSERT INTO users (full_name, brand_name, email, password_hash, role, email_verified)
+       VALUES ($1, $2, $3, $4, 'brand', TRUE)
        RETURNING id`,
       ["Brand Manager Demo", "Limetra Studio", brandEmail, hash]
     );
@@ -33,8 +33,8 @@ export async function seedDefaults(): Promise<void> {
   if (!adminRes.rows[0]) {
     const hash = await bcrypt.hash("admin123", 10);
     await pool.query(
-      `INSERT INTO users (full_name, brand_name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4, 'admin')`,
+      `INSERT INTO users (full_name, brand_name, email, password_hash, role, email_verified)
+       VALUES ($1, $2, $3, $4, 'admin', TRUE)`,
       ["Super Admin", "Limetra AI Ops", adminEmail, hash]
     );
   }

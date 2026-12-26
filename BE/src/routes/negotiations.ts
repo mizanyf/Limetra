@@ -10,6 +10,7 @@ import {
 } from "../guardrails/engine";
 import { makeId } from "../utils/id";
 import { sendEmailViaResend } from "../services/email";
+import { createNotification } from "./notifications";
 
 const router = Router();
 router.use(requireAuth, requireRole("brand"));
@@ -221,13 +222,13 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
     void (async () => {
       try {
         const brandRes = await pool.query(
-          `SELECT u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
+          `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
           [check.row.campaign_id]
         );
-        const brandEmail = brandRes.rows[0]?.email;
-        if (brandEmail) {
+        const brandUser = brandRes.rows[0];
+        if (brandUser) {
           await sendEmailViaResend({
-            to: brandEmail,
+            to: brandUser.email,
             subject: `Kesepakatan Negosiasi Disetujui - ${check.row.campaign_title}`,
             html: `
               <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
@@ -238,6 +239,14 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
               </div>
             `,
           }).catch(() => {});
+
+          await createNotification({
+            userId: brandUser.id,
+            title: "Negosiasi Disetujui",
+            message: `Kesepakatan dengan ${check.row.creator_handle} untuk ${check.row.campaign_title} telah disetujui.`,
+            type: "SUCCESS",
+            link: `/dashboard/campaigns/${check.row.campaign_id}/contracts`,
+          });
         }
       } catch {}
     })();
@@ -320,13 +329,13 @@ router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) =
     void (async () => {
       try {
         const brandRes = await pool.query(
-          `SELECT u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
+          `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
           [check.row.campaign_id]
         );
-        const brandEmail = brandRes.rows[0]?.email;
-        if (brandEmail) {
+        const brandUser = brandRes.rows[0];
+        if (brandUser) {
           await sendEmailViaResend({
-            to: brandEmail,
+            to: brandUser.email,
             subject: `Penawaran Negosiasi Ditolak - ${check.row.campaign_title}`,
             html: `
               <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
@@ -337,6 +346,14 @@ router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) =
               </div>
             `,
           }).catch(() => {});
+
+          await createNotification({
+            userId: brandUser.id,
+            title: "Negosiasi Ditolak",
+            message: `Penawaran ${check.row.creator_handle} untuk ${check.row.campaign_title} telah ditolak.`,
+            type: "WARNING",
+            link: `/dashboard/campaigns/${check.row.campaign_id}/hitl`,
+          });
         }
       } catch {}
     })();

@@ -9,6 +9,7 @@ import authRouter from "./routes/auth";
 import campaignsRouter from "./routes/campaigns";
 import negotiateRouter from "./routes/negotiate";
 import negotiationsRouter from "./routes/negotiations";
+import notificationsRouter from "./routes/notifications";
 
 dotenv.config();
 
@@ -62,6 +63,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/negotiate", negotiateRouter);
 app.use("/api/campaigns", campaignsRouter);
 app.use("/api/negotiations", negotiationsRouter);
+app.use("/api/notifications", notificationsRouter);
 app.use("/api/admin", adminRouter);
 
 // Global JSON 404 & Error middleware
@@ -71,7 +73,8 @@ app.use(errorHandler);
 async function start() {
   try {
     await initDatabase();
-    if (process.env.NODE_ENV !== "production" && process.env.SEED_DEMO_DATA !== "false") {
+    const seedDemo = process.env.SEED_DEMO_DATA === "true" || (process.env.SEED_DEMO_DATA === undefined && process.env.NODE_ENV !== "production");
+    if (seedDemo) {
       await seedDefaults();
     }
     app.listen(port, () => {

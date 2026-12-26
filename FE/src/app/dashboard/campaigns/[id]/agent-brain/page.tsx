@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import { formatIdr } from "@/lib/mock/types";
+import { formatIdr } from "@/lib/format";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";

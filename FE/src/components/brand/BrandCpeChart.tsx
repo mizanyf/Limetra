@@ -11,7 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
-import { formatIdr } from "@/lib/mock/types";
+import { formatIdr } from "@/lib/format";
 
 interface TooltipPayloadItem {
   value?: number;

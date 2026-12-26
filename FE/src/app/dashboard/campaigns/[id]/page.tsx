@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import type { BrandNegotiationSession } from "@/lib/mock/brand.mock";
-import { formatIdr } from "@/lib/mock/types";
+import { formatIdr } from "@/lib/format";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { KpiCard } from "@/components/portal/KpiCard";
 import { StatusPill } from "@/components/portal/StatusPill";

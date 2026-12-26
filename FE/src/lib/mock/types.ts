@@ -1,10 +1,4 @@
-export type ContractStatus =
-  | "INVITED"
-  | "NEGOTIATING"
-  | "PENDING_APPROVAL"
-  | "AGREED"
-  | "ESCALATED"
-  | "REJECTED";
+import type { ContractStatus } from "@/types/limetra";
 
 export type GuardrailBadgeStatus =
   | ContractStatus
@@ -33,10 +27,6 @@ export interface ContractPreviewData {
   contractPdfUrl: string;
 }
 
-export function formatIdr(amount: number): string {
-  return `Rp ${amount.toLocaleString("id-ID")}`;
-}
-
-export function formatNumberId(value: number): string {
-  return value.toLocaleString("id-ID");
-}
+export { formatIdr, formatNumberId } from "@/lib/format";
+export type { BrandNegotiationSession } from "@/types/limetra";
+export type { ContractStatus } from '@/types/limetra';

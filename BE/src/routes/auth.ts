@@ -43,16 +43,18 @@ interface UserRow {
   email: string;
   password_hash: string;
   role: string;
+  email_verified: boolean;
   created_at: Date;
 }
 
-function serializeUser(row: Omit<UserRow, "password_hash">) {
+function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: boolean }) {
   return {
     id: row.id,
     fullName: row.full_name,
     brandName: row.brand_name,
     email: row.email,
     role: row.role,
+    emailVerified: row.email_verified ?? false,
     createdAt: row.created_at,
   };
 }
@@ -106,13 +108,33 @@ router.post("/register", async (req: Request, res: Response) => {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const result = await pool.query<Omit<UserRow, "password_hash">>(
-      `INSERT INTO users (full_name, brand_name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4, 'brand')
-       RETURNING id, full_name, brand_name, email, role, created_at`,
+      `INSERT INTO users (full_name, brand_name, email, password_hash, role, email_verified)
+       VALUES ($1, $2, $3, $4, 'brand', FALSE)
+       RETURNING id, full_name, brand_name, email, role, created_at, email_verified`,
       [fullName, brandName, email, passwordHash]
     );
 
     const user = result.rows[0];
+
+    // Send verification email (non-blocking)
+    const verifyToken = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    void pool.query(
+      `INSERT INTO email_verification_tokens (user_id, email, token, expires_at) VALUES ($1, $2, $3, $4)`,
+      [user.id, email, verifyToken, expiresAt]
+    ).catch(() => {});
+    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    void sendEmailViaResend({
+      to: email,
+      subject: "Verifikasi Email Akun Limetra",
+      html: `<div style="font-family:Arial,sans-serif;color:#090514;max-width:480px;margin:0 auto;">
+        <h2>Verifikasi Email Anda</h2>
+        <p style="color:#475569;font-size:14px;">Klik tautan berikut untuk memverifikasi email Anda:</p>
+        <p><a href="${frontendUrl}/verifikasi-email?token=${verifyToken}" style="color:#6D28D9;">Verifikasi Email</a></p>
+        <p style="color:#64748B;font-size:12px;">Tautan berlaku 24 jam. Jika Anda tidak mendaftar, abaikan email ini.</p>
+      </div>`,
+    }).catch(() => {});
+
     const token = jwt.sign(
       { sub: user.id, email: user.email, role: user.role } satisfies AuthTokenPayload,
       getJwtSecret(),
@@ -406,7 +428,7 @@ router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Res
 });
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, "Kata sandi saat ini wajib diisi."),
+  currentPassword: z.string().optional(),
   newPassword: z.string().min(8, "Kata sandi baru minimal 8 karakter.").max(128, "Kata sandi baru maksimal 128 karakter."),
 });
 
@@ -433,10 +455,16 @@ router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, r
       return;
     }
 
-    const valid = await bcrypt.compare(currentPassword, user.password_hash);
-    if (!valid) {
-      res.status(401).json({ error: "Kata sandi saat ini tidak sesuai." });
-      return;
+    if (user.password_hash !== "") {
+      if (!currentPassword) {
+        res.status(400).json({ error: "Kata sandi saat ini wajib diisi." });
+        return;
+      }
+      const valid = await bcrypt.compare(currentPassword, user.password_hash);
+      if (!valid) {
+        res.status(401).json({ error: "Kata sandi saat ini tidak sesuai." });
+        return;
+      }
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
@@ -485,20 +513,25 @@ router.post("/google", async (req: Request, res: Response) => {
     }
 
     const existing = await pool.query<UserRow>(
-      `SELECT id, full_name, brand_name, email, password_hash, role, created_at
+      `SELECT id, full_name, brand_name, email, password_hash, role, created_at, email_verified
        FROM users WHERE email = $1`,
       [email]
     );
 
     let user: UserRow;
     if (existing.rows.length > 0) {
-      user = existing.rows[0];
+      const existingUser = existing.rows[0];
+      if (existingUser.password_hash !== "") {
+        res.status(409).json({ error: "Email ini sudah terdaftar dengan kata sandi. Silakan masuk menggunakan kata sandi Anda." });
+        return;
+      }
+      user = existingUser;
     } else {
       const brandName = name.length > 0 ? name : email.split("@")[0];
       const insertResult = await pool.query<Omit<UserRow, "password_hash">>(
-        `INSERT INTO users (full_name, brand_name, email, password_hash, role)
-         VALUES ($1, $2, $3, $4, 'brand')
-         RETURNING id, full_name, brand_name, email, role, created_at`,
+        `INSERT INTO users (full_name, brand_name, email, password_hash, role, email_verified)
+         VALUES ($1, $2, $3, $4, 'brand', TRUE)
+         RETURNING id, full_name, brand_name, email, role, created_at, email_verified`,
         [name, brandName, email, ""]
       );
       user = insertResult.rows[0] as unknown as UserRow;
@@ -515,6 +548,94 @@ router.post("/google", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("Google auth error:", err);
     res.status(401).json({ error: "Gagal memverifikasi akun Google." });
+  }
+});
+
+// --- Email verification ---
+const verifyEmailSchema = z.object({
+  token: z.string().trim().min(1, "Token verifikasi wajib diisi."),
+});
+
+router.post("/verify-email", async (req: Request, res: Response) => {
+  const parsed = verifyEmailSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Token tidak valid." });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT id, user_id, email, expires_at, used FROM email_verification_tokens WHERE token = $1`,
+      [parsed.data.token]
+    );
+    const row = result.rows[0];
+    if (!row || row.used) {
+      res.status(400).json({ error: "Token verifikasi tidak valid atau sudah terpakai." });
+      return;
+    }
+    if (new Date(row.expires_at) < new Date()) {
+      res.status(400).json({ error: "Token verifikasi sudah kedaluwarsa." });
+      return;
+    }
+
+    await pool.query("UPDATE users SET email_verified = TRUE, updated_at = NOW() WHERE id = $1", [row.user_id]);
+    await pool.query("UPDATE email_verification_tokens SET used = TRUE WHERE id = $1", [row.id]);
+
+    res.status(200).json({ status: "ok", message: "Email berhasil diverifikasi." });
+  } catch (err) {
+    console.error("Verify email error:", err);
+    res.status(500).json({ error: "Gagal memverifikasi email." });
+  }
+});
+
+const resendVerificationRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  message: { error: "Terlalu banyak permintaan verifikasi. Coba lagi dalam 15 menit." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+router.post("/resend-verification", resendVerificationRateLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.id;
+  try {
+    const userRes = await pool.query<UserRow>(
+      `SELECT id, full_name, email, email_verified FROM users WHERE id = $1`,
+      [userId]
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      res.status(404).json({ error: "Pengguna tidak ditemukan." });
+      return;
+    }
+    if (user.email_verified) {
+      res.status(200).json({ status: "ok", message: "Email sudah terverifikasi." });
+      return;
+    }
+
+    const verifyToken = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await pool.query(
+      `INSERT INTO email_verification_tokens (user_id, email, token, expires_at) VALUES ($1, $2, $3, $4)`,
+      [userId, user.email, verifyToken, expiresAt]
+    );
+
+    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    void sendEmailViaResend({
+      to: user.email,
+      subject: "Verifikasi Email Akun Limetra",
+      html: `<div style="font-family:Arial,sans-serif;color:#090514;max-width:480px;margin:0 auto;">
+        <h2>Verifikasi Email Anda</h2>
+        <p style="color:#475569;font-size:14px;">Klik tautan berikut untuk memverifikasi email Anda:</p>
+        <p><a href="${frontendUrl}/verifikasi-email?token=${verifyToken}" style="color:#6D28D9;">Verifikasi Email</a></p>
+        <p style="color:#64748B;font-size:12px;">Tautan berlaku 24 jam.</p>
+      </div>`,
+    }).catch(() => {});
+
+    res.status(200).json({ status: "ok", message: "Email verifikasi telah dikirim." });
+  } catch (err) {
+    console.error("Resend verification error:", err);
+    res.status(500).json({ error: "Gagal mengirim ulang verifikasi email." });
   }
 });
 
