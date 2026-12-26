@@ -1,8 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildContractPdfBuffer,
-  buildNegotiationPdfLines,
+  buildStructuredContractPdfBuffer,
   detectPromptInjection,
   evaluateCounterOffer,
   formatIdr,
@@ -91,9 +90,8 @@ describe("Guardrail Engine - Deterministic Counter-Offer Evaluation", () => {
 });
 
 describe("Guardrail Engine - PDF & Negotiator Fallback", () => {
-  it("menghasilkan buffer PDF valid (%PDF-1.4 ... %%EOF)", () => {
-    const lines = buildNegotiationPdfLines({
-      title: "LIMETRA - TEST CONTRACT",
+  it("menghasilkan buffer PDF v5 valid via pdfkit", async () => {
+    const structuredPdf = await buildStructuredContractPdfBuffer({
       row: {
         id: "neg_123",
         brand_name: "Limetra Studio",
@@ -101,16 +99,17 @@ describe("Guardrail Engine - PDF & Negotiator Fallback", () => {
         creator_handle: "@kreator",
         current_offer_amount: 10_000_000,
         deliverables: ["1 Reels", "2 Story"],
-        usage_rights_days: 30,
+        usage_rights_days: null,
         trade_off_applied: "+30 hari paid ads",
         approved_at: "2026-04-01T10:00:00.000Z",
+        platform_scope: "TikTok & Instagram",
+        publish_window: "14 Hari pasca-approval",
       },
     });
-    const pdf = buildContractPdfBuffer(lines);
-    const text = pdf.toString("utf8");
-    assert.ok(text.startsWith("%PDF-1.4"));
-    assert.ok(text.includes("%%EOF"));
-    assert.ok(text.includes(formatIdr(10_000_000)));
+    const structuredText = structuredPdf.toString("utf8");
+    assert.ok(structuredText.startsWith("%PDF-1.3") || structuredText.startsWith("%PDF-1.4"));
+    assert.ok(structuredText.includes("%%EOF"));
+    assert.ok(structuredPdf.length > 1000);
   });
 
   it("composeNegotiationReply memakai fallback deterministik saat LLM_API_KEY kosong", async () => {

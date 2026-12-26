@@ -9,8 +9,7 @@ import {
   requireVerifiedEmail,
 } from "../middleware/auth";
 import {
-  buildContractPdfBuffer,
-  buildNegotiationPdfLines,
+  buildStructuredContractPdfBuffer,
   formatIdr,
 } from "../guardrails/engine";
 import { makeId } from "../utils/id";
@@ -24,7 +23,7 @@ async function getOwnedNegotiation(negId: string, userId: number) {
   const res = await pool.query(
     `SELECT n.*, c.user_id, c.title AS campaign_title,
             CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables,
-            c.usage_rights_days, u.brand_name
+            c.usage_rights_days, c.platform_scope, c.publish_window, u.brand_name
      FROM negotiations n
      JOIN campaigns c ON c.id = n.campaign_id
      JOIN users u ON u.id = c.user_id
@@ -552,22 +551,21 @@ router.get("/:negId/contract/pdf", async (req: AuthenticatedRequest, res: Respon
     }
 
     const row = check.row;
-    const pdf = buildContractPdfBuffer(
-      buildNegotiationPdfLines({
-        title: "LIMETRA - KONTRAK FINAL & BUKTI GUARDRAIL",
-        row: {
-          id: row.id,
-          brand_name: row.brand_name,
-          campaign_title: row.campaign_title,
-          creator_handle: row.creator_handle,
-          current_offer_amount: row.current_offer_amount,
-          deliverables: row.deliverables,
-          usage_rights_days: row.usage_rights_days,
-          trade_off_applied: row.trade_off_applied,
-          approved_at: row.approved_at,
-        },
-      })
-    );
+    const pdf = await buildStructuredContractPdfBuffer({
+      row: {
+        id: row.id,
+        brand_name: row.brand_name,
+        campaign_title: row.campaign_title,
+        creator_handle: row.creator_handle,
+        current_offer_amount: row.current_offer_amount,
+        deliverables: row.deliverables,
+        usage_rights_days: row.usage_rights_days,
+        trade_off_applied: row.trade_off_applied,
+        approved_at: row.approved_at,
+        platform_scope: row.platform_scope,
+        publish_window: row.publish_window,
+      },
+    });
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);
