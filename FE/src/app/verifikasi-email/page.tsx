@@ -9,13 +9,15 @@ function VerifikasiEmailContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState<"loading" | "success" | "error">(
+    token ? "loading" : "error"
+  );
+  const [message, setMessage] = useState(
+    token ? "" : "Token verifikasi tidak ditemukan."
+  );
 
   useEffect(() => {
     if (!token) {
-      setStatus("error");
-      setMessage("Token verifikasi tidak ditemukan.");
       return;
     }
     let active = true;

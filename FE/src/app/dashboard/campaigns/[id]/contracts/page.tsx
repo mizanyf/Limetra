@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   formatIdr,
   type ContractPreviewData,
@@ -33,12 +33,14 @@ interface CampaignDetailResponse {
   };
 }
 
-export default function BrandContractsPage() {
+function BrandContractsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedContractId = searchParams.get("contract") ?? "";
   const { searchQuery, campaignId } = useBrandPortal();
   const [filter, setFilter] = useState<ContractFilter>("ALL");
   const [contracts, setContracts] = useState<ContractPreviewData[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>(requestedContractId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -128,9 +130,12 @@ export default function BrandContractsPage() {
         });
 
         setContracts(mapped);
-        setSelectedId((prev) =>
-          mapped.some((c) => c.id === prev) ? prev : (mapped[0]?.id ?? "")
-        );
+        setSelectedId((prev) => {
+          if (requestedContractId && mapped.some((c) => c.id === requestedContractId)) {
+            return requestedContractId;
+          }
+          return mapped.some((c) => c.id === prev) ? prev : (mapped[0]?.id ?? "");
+        });
         setLoading(false);
       } catch (err: unknown) {
         if (
@@ -146,7 +151,7 @@ export default function BrandContractsPage() {
 
     loadContracts();
     return () => controller.abort();
-  }, [campaignId, reloadKey, router]);
+  }, [campaignId, reloadKey, requestedContractId, router]);
 
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = contracts.filter((item) => {
@@ -294,5 +299,21 @@ export default function BrandContractsPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+export default function BrandContractsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-6">
+          <div className="text-center py-12 text-slate-600">
+            Memuat kontrak...
+          </div>
+        </div>
+      }
+    >
+      <BrandContractsContent />
+    </Suspense>
   );
 }

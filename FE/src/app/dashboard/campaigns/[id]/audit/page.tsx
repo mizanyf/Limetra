@@ -26,6 +26,10 @@ type BrandAuditEntry = {
 
 type CategoryFilter = "ALL" | AuditLogType;
 
+function buildCampaignAuditFilename(campaignId: string): string {
+  return `audit-campaign-${campaignId}-${Date.now()}.csv`;
+}
+
 export default function BrandAuditPage() {
   const router = useRouter();
   const { searchQuery, campaignId } = useBrandPortal();
@@ -68,12 +72,15 @@ export default function BrandAuditPage() {
         const data = await res.json().catch(() => ({}));
         if (!active) return;
         const mapped: BrandAuditEntry[] = Array.isArray(data.logs)
-          ? data.logs.map((log: any) => ({
+          ? data.logs.map((log: Record<string, unknown>) => ({
               id: String(log.id ?? ""),
-              timestamp: formatDateTimeId(log.createdAt),
-              sessionName: log.creatorHandle || "System",
+              timestamp: formatDateTimeId(typeof log.createdAt === "string" ? log.createdAt : ""),
+              sessionName: typeof log.creatorHandle === "string" && log.creatorHandle ? log.creatorHandle : "System",
               category: String(log.type ?? ""),
-              summary: log.detail || log.actionTaken || "",
+              summary:
+                (typeof log.detail === "string" && log.detail) ||
+                (typeof log.actionTaken === "string" && log.actionTaken) ||
+                "",
               severity: String(log.severity ?? "INFO"),
               isolationNote: "Strict isolation enforced per session",
             }))
@@ -110,7 +117,7 @@ export default function BrandAuditPage() {
 
   function handleExportCsv() {
     exportToCsv({
-      filename: `audit-campaign-${campaignId}-${Date.now()}.csv`,
+      filename: buildCampaignAuditFilename(campaignId),
       headers: ["ID", "Waktu", "Sesi", "Kategori", "Ringkasan", "Severity"],
       rows: filtered.map((r) => [
         r.id,

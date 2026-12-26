@@ -82,24 +82,10 @@ export default function BrandTakeoverPage() {
     (item) => item.status === "ESCALATED"
   ).length;
 
-  // Keep selection valid as real sessions load or change status
-  useEffect(() => {
-    if (sessions.length === 0) {
-      setSelectedId("");
-      return;
-    }
-    if (!selectedId || !sessions.some((session) => session.id === selectedId)) {
-      setSelectedId(sessions[0].id);
-    }
-  }, [sessions, selectedId]);
-
   // Load real negotiation messages for the selected session
   useEffect(() => {
     const sessionId = activeSession?.id;
     if (!sessionId) {
-      setMessages([]);
-      setMessagesError("");
-      setMessagesLoading(false);
       return;
     }
 

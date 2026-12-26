@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, ShieldCheck, Trash2 } from "lucide-react";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 import { apiFetch, handleUnauthorized } from "@/lib/api";
@@ -61,7 +61,9 @@ function DeleteCampaignModal({
             </h2>
             <p className="text-[13px] text-[#526075] mt-1.5 leading-relaxed">
               Anda akan menghapus kampanye{" "}
-              <span className="font-semibold text-[#111827]">"{campaignName}"</span>{" "}
+              <span className="font-semibold text-[#111827]">
+                &ldquo;{campaignName}&rdquo;
+              </span>{" "}
               beserta seluruh data negosiasi, kreator, kontrak PDF, dan riwayat audit secara permanen.
             </p>
             <p className="text-[13px] font-semibold text-[#BE123C] mt-2">
@@ -117,13 +119,103 @@ export default function BrandSettingsPage() {
   const { campaignId, currentCampaign, deleteCampaign, refreshCampaign } =
     useBrandPortal();
   
-  const [campaignName, setCampaignName] = useState("");
-  const [platformScope, setPlatformScope] = useState("TikTok & Instagram");
-  const [publishWindow, setPublishWindow] = useState("14 Hari pasca-approval");
+  const [campaignDraft, setCampaignDraft] = useState<{
+    campaignId: string;
+    title?: string;
+    platformScope?: string;
+    publishWindow?: string;
+    notifyHitl?: boolean;
+    notifyEscalation?: boolean;
+    autoPdfDraft?: boolean;
+  }>({ campaignId });
 
-  const [notifyHitl, setNotifyHitl] = useState(true);
-  const [notifyEscalation, setNotifyEscalation] = useState(true);
-  const [autoPdfDraft, setAutoPdfDraft] = useState(true);
+  const activeDraft =
+    campaignDraft.campaignId === campaignId ? campaignDraft : { campaignId };
+  const campaignName = activeDraft.title ?? currentCampaign?.title ?? "";
+  const platformScope =
+    activeDraft.platformScope ??
+    (typeof currentCampaign?.platformScope === "string"
+      ? currentCampaign.platformScope
+      : "TikTok & Instagram");
+  const publishWindow =
+    activeDraft.publishWindow ??
+    (typeof currentCampaign?.publishWindow === "string"
+      ? currentCampaign.publishWindow
+      : "14 Hari pasca-approval");
+  const notifyHitl =
+    activeDraft.notifyHitl ??
+    (typeof currentCampaign?.notifyHitl === "boolean"
+      ? currentCampaign.notifyHitl
+      : true);
+  const notifyEscalation =
+    activeDraft.notifyEscalation ??
+    (typeof currentCampaign?.notifyEscalation === "boolean"
+      ? currentCampaign.notifyEscalation
+      : true);
+  const autoPdfDraft =
+    activeDraft.autoPdfDraft ??
+    (typeof currentCampaign?.autoPdfDraft === "boolean"
+      ? currentCampaign.autoPdfDraft
+      : true);
+
+  const setCampaignName = (title: string) =>
+    setCampaignDraft((prev) => ({
+      ...(prev.campaignId === campaignId ? prev : { campaignId }),
+      title,
+    }));
+  const setPlatformScope = (nextScope: string) =>
+    setCampaignDraft((prev) => ({
+      ...(prev.campaignId === campaignId ? prev : { campaignId }),
+      platformScope: nextScope,
+    }));
+  const setPublishWindow = (nextWindow: string) =>
+    setCampaignDraft((prev) => ({
+      ...(prev.campaignId === campaignId ? prev : { campaignId }),
+      publishWindow: nextWindow,
+    }));
+  const setNotifyHitl = (nextVal: boolean | ((prev: boolean) => boolean)) =>
+    setCampaignDraft((prev) => {
+      const base = prev.campaignId === campaignId ? prev : { campaignId };
+      const current =
+        base.notifyHitl ??
+        (typeof currentCampaign?.notifyHitl === "boolean"
+          ? currentCampaign.notifyHitl
+          : true);
+      return {
+        ...base,
+        notifyHitl: typeof nextVal === "function" ? nextVal(current) : nextVal,
+      };
+    });
+  const setNotifyEscalation = (
+    nextVal: boolean | ((prev: boolean) => boolean)
+  ) =>
+    setCampaignDraft((prev) => {
+      const base = prev.campaignId === campaignId ? prev : { campaignId };
+      const current =
+        base.notifyEscalation ??
+        (typeof currentCampaign?.notifyEscalation === "boolean"
+          ? currentCampaign.notifyEscalation
+          : true);
+      return {
+        ...base,
+        notifyEscalation:
+          typeof nextVal === "function" ? nextVal(current) : nextVal,
+      };
+    });
+  const setAutoPdfDraft = (nextVal: boolean | ((prev: boolean) => boolean)) =>
+    setCampaignDraft((prev) => {
+      const base = prev.campaignId === campaignId ? prev : { campaignId };
+      const current =
+        base.autoPdfDraft ??
+        (typeof currentCampaign?.autoPdfDraft === "boolean"
+          ? currentCampaign.autoPdfDraft
+          : true);
+      return {
+        ...base,
+        autoPdfDraft: typeof nextVal === "function" ? nextVal(current) : nextVal,
+      };
+    });
+
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -152,27 +244,6 @@ export default function BrandSettingsPage() {
   const [pwdLoading, setPwdLoading] = useState(false);
   const [pwdError, setPwdError] = useState("");
   const [pwdSuccess, setPwdSuccess] = useState(false);
-
-  // Sync campaign fields from context
-  useEffect(() => {
-    if (!currentCampaign) return;
-    setCampaignName(currentCampaign.title);
-    if (typeof currentCampaign.platformScope === "string") {
-      setPlatformScope(currentCampaign.platformScope);
-    }
-    if (typeof currentCampaign.publishWindow === "string") {
-      setPublishWindow(currentCampaign.publishWindow);
-    }
-    if (typeof currentCampaign.notifyHitl === "boolean") {
-      setNotifyHitl(currentCampaign.notifyHitl);
-    }
-    if (typeof currentCampaign.notifyEscalation === "boolean") {
-      setNotifyEscalation(currentCampaign.notifyEscalation);
-    }
-    if (typeof currentCampaign.autoPdfDraft === "boolean") {
-      setAutoPdfDraft(currentCampaign.autoPdfDraft);
-    }
-  }, [currentCampaign]);
 
   // Fetch logged-in user profile
   useEffect(() => {
@@ -239,12 +310,7 @@ export default function BrandSettingsPage() {
         }
 
         if (!res.ok) {
-          if (res.status === 401) {
-        handleUnauthorized(router);
-        return;
-      }
-
-      const data = await res.json().catch(() => ({}));
+          const data = await res.json().catch(() => ({}));
           setTeamMembers([]);
           setTeamError(
             typeof data?.error === "string" && data.error
@@ -254,12 +320,7 @@ export default function BrandSettingsPage() {
           return;
         }
 
-        if (res.status === 401) {
-        handleUnauthorized(router);
-        return;
-      }
-
-      const data = await res.json().catch(() => ({}));
+        const data = await res.json().catch(() => ({}));
         setTeamMembers(Array.isArray(data.members) ? data.members : []);
       } catch (err) {
         if (!active) return;
@@ -305,11 +366,6 @@ export default function BrandSettingsPage() {
         return;
       }
 
-      if (res.status === 401) {
-        handleUnauthorized(router);
-        return;
-      }
-
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setSaved(true);
@@ -319,7 +375,7 @@ export default function BrandSettingsPage() {
       } else {
         setSaveError(data.error || "Gagal menyimpan pengaturan.");
       }
-    } catch (err) {
+    } catch {
       setSaveError("Tidak dapat terhubung ke server.");
     } finally {
       setSaving(false);

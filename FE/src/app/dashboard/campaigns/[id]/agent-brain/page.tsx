@@ -42,9 +42,10 @@ export default function BrandAgentBrainPage() {
     savingAgentBrain,
   } = useBrandPortal();
 
+  const isPlaceholderCampaign = campaignId === "new" || campaignId === "demo";
   const [trace, setTrace] = useState<TraceStep[]>([]);
   const [traceSessionName, setTraceSessionName] = useState<string>("");
-  const [loadingTrace, setLoadingTrace] = useState(true);
+  const [loadingTrace, setLoadingTrace] = useState(!isPlaceholderCampaign);
   const [traceError, setTraceError] = useState("");
   const [traceReloadKey, setTraceReloadKey] = useState(0);
   const [saveError, setSaveError] = useState("");
@@ -53,15 +54,12 @@ export default function BrandAgentBrainPage() {
 
   // Fetch latest trace using authenticated apiFetch
   useEffect(() => {
+    if (isPlaceholderCampaign) {
+      return;
+    }
+
     const controller = new AbortController();
     const { signal } = controller;
-
-    if (campaignId === "new" || campaignId === "demo") {
-      setTrace([]);
-      setTraceError("");
-      setLoadingTrace(false);
-      return () => controller.abort();
-    }
 
     async function fetchTrace() {
       setLoadingTrace(true);
@@ -106,7 +104,7 @@ export default function BrandAgentBrainPage() {
 
     fetchTrace();
     return () => controller.abort();
-  }, [campaignId, router, traceReloadKey]);
+  }, [campaignId, isPlaceholderCampaign, router, traceReloadKey]);
 
   function openSaveConfirm() {
     if (savingAgentBrain) return;

@@ -645,10 +645,14 @@ test.describe('Status Indicator - 100% Coverage Test Suite', () => {
         const hasNextImage = true; // In real code, this uses next/image
         const hasRawImg = false;   // No <img> tag
         
-        (window as any)['imageTest'] = { hasNextImage, hasRawImg };
+        const win = window as unknown as Record<string, { hasNextImage: boolean; hasRawImg: boolean }>;
+        win['imageTest'] = { hasNextImage, hasRawImg };
       });
       
-      const result = await page.evaluate(() => (window as any)['imageTest']);
+      const result = await page.evaluate(() => {
+        const win = window as unknown as Record<string, { hasNextImage: boolean; hasRawImg: boolean }>;
+        return win['imageTest'];
+      });
       
       expect(result.hasNextImage).toBe(true);
       expect(result.hasRawImg).toBe(false);

@@ -17,6 +17,10 @@ import {
 
 type GlobalCategoryFilter = "ALL" | AuditLogType;
 
+function buildAdminAuditFilename(): string {
+  return `limetra-admin-audit-${Date.now()}.csv`;
+}
+
 interface AdminGlobalAuditEntry {
   id: string;
   timestamp: string;
@@ -68,13 +72,16 @@ export default function AdminAuditLogsPage() {
         const data = await res.json().catch(() => ({}));
         if (!active) return;
         const mapped: AdminGlobalAuditEntry[] = Array.isArray(data.logs)
-          ? data.logs.map((log: any) => ({
+          ? data.logs.map((log: Record<string, unknown>) => ({
               id: String(log.id ?? ""),
-              timestamp: formatDateTimeId(log.createdAt),
-              campaign: log.campaignId || "N/A",
-              session: log.creatorHandle || "System",
+              timestamp: formatDateTimeId(typeof log.createdAt === "string" ? log.createdAt : ""),
+              campaign: typeof log.campaignId === "string" && log.campaignId ? log.campaignId : "N/A",
+              session: typeof log.creatorHandle === "string" && log.creatorHandle ? log.creatorHandle : "System",
               category: String(log.type ?? ""),
-              summary: log.detail || log.actionTaken || "",
+              summary:
+                (typeof log.detail === "string" && log.detail) ||
+                (typeof log.actionTaken === "string" && log.actionTaken) ||
+                "",
               severity: String(log.severity ?? "INFO"),
               isolationNote: "Strict isolation enforced",
             }))
@@ -112,7 +119,7 @@ export default function AdminAuditLogsPage() {
 
   function handleExportCsv() {
     exportToCsv({
-      filename: `limetra-admin-audit-${Date.now()}.csv`,
+      filename: buildAdminAuditFilename(),
       headers: ["ID", "Waktu", "Kampanye", "Sesi", "Kategori", "Ringkasan", "Severity"],
       rows: filtered.map((r) => [
         r.id,

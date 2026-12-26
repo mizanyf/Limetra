@@ -90,7 +90,10 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
                 maxLimit: Number.isFinite(maxLimit) ? maxLimit : 0,
                 createdAt:
                   typeof k.createdAt === "string" ? k.createdAt : undefined,
-                calibrationStatus: "TERKALIBRASI" as const,
+                calibrationStatus:
+                  k.calibrationStatus === "ANOMALI ER"
+                    ? ("ANOMALI ER" as const)
+                    : ("TERKALIBRASI" as const),
                 benchmarkCpeIdr:
                   publicAvgEngagement > 0
                     ? Math.round(referenceRate / publicAvgEngagement)
@@ -154,28 +157,81 @@ export function AdminPortalProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  function recalibrateKol(id: string) {
+  async function updateKolCalibration(
+    id: string,
+    calibrationStatus: "TERKALIBRASI" | "ANOMALI ER"
+  ) {
+    const previous = kolList;
+    setError(null);
     setKolList((prev) =>
       prev.map((kol) =>
         kol.id === id
           ? {
               ...kol,
-              calibrationStatus: "TERKALIBRASI",
-              consistencyPct: Math.min(98, (kol.consistencyPct ?? 90) + 3),
+              calibrationStatus,
+              consistencyPct:
+                calibrationStatus === "TERKALIBRASI"
+                  ? Math.min(98, (kol.consistencyPct ?? 90) + 3)
+                  : kol.consistencyPct,
             }
           : kol
       )
     );
+    try {
+      const res = await apiFetch(`/api/admin/kols/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ calibrationStatus }),
+      });
+      if (!res.ok) {
+        setKolList(previous);
+        setError("Gagal memperbarui status kalibrasi KOL.");
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      const updated = data.kol as Record<string, unknown> | undefined;
+      if (updated) {
+        const publicAvgEngagement = Number(updated.publicAvgEngagement ?? 0);
+        const referenceRate = Number(updated.referenceRate ?? 0);
+        const maxLimit = Number(updated.maxLimit ?? 0);
+        setKolList((prev) =>
+          prev.map((kol) =>
+            kol.id === id
+              ? {
+                  ...kol,
+                  handle: String(updated.handle ?? kol.handle),
+                  niche: String(updated.niche ?? kol.niche),
+                  publicAvgEngagement: Number.isFinite(publicAvgEngagement)
+                    ? publicAvgEngagement
+                    : kol.publicAvgEngagement,
+                  referenceRate: Number.isFinite(referenceRate)
+                    ? referenceRate
+                    : kol.referenceRate,
+                  maxLimit: Number.isFinite(maxLimit) ? maxLimit : kol.maxLimit,
+                  calibrationStatus:
+                    updated.calibrationStatus === "ANOMALI ER"
+                      ? "ANOMALI ER"
+                      : "TERKALIBRASI",
+                  benchmarkCpeIdr:
+                    publicAvgEngagement > 0
+                      ? Math.round(referenceRate / publicAvgEngagement)
+                      : kol.benchmarkCpeIdr,
+                }
+              : kol
+          )
+        );
+      }
+    } catch {
+      setKolList(previous);
+      setError("Tidak dapat terhubung ke server saat memperbarui KOL.");
+    }
+  }
+
+  function recalibrateKol(id: string) {
+    void updateKolCalibration(id, "TERKALIBRASI");
   }
 
   function flagKolAnomaly(id: string) {
-    setKolList((prev) =>
-      prev.map((kol) =>
-        kol.id === id
-          ? { ...kol, calibrationStatus: "ANOMALI ER" }
-          : kol
-      )
-    );
+    void updateKolCalibration(id, "ANOMALI ER");
   }
 
   function refresh() {

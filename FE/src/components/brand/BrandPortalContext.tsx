@@ -329,24 +329,15 @@ export function BrandPortalProvider({
     !isPlaceholderCampaignId &&
     (!campaignExists || hydrateNotFound);
 
+  const canHydrateCampaign =
+    !isPlaceholderCampaignId &&
+    campaignsLoaded &&
+    campaigns.length > 0 &&
+    campaignExists;
+
   // Sync live campaign config & negotiations from BE when authenticated
   useEffect(() => {
-    // Skip API calls until we know the campaign belongs to this user
-    if (isPlaceholderCampaignId) {
-      setHitlQueue([]);
-      setSessions([]);
-      setKpis(null);
-      setCpeTrend([]);
-      setIsLoading(false);
-      return;
-    }
-
-    if (!campaignsLoaded || campaigns.length === 0 || !campaignExists) {
-      setHitlQueue([]);
-      setSessions([]);
-      setKpis(null);
-      setCpeTrend([]);
-      setIsLoading(false);
+    if (!canHydrateCampaign) {
       return;
     }
 
@@ -354,10 +345,9 @@ export function BrandPortalProvider({
     const abortController = new AbortController();
     const signal = abortController.signal;
 
-    setHydrateNotFound(false);
-    setIsLoading(true);
-
     async function hydrate() {
+      setHydrateNotFound(false);
+      setIsLoading(true);
       try {
         const campRes = await apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, { signal });
         if (signal.aborted) return;
@@ -413,6 +403,7 @@ export function BrandPortalProvider({
               (n: {
                 id: string;
                 creatorHandle: string;
+                creatorAskedAmount?: number | null;
                 currentOfferAmount: number;
                 publicAvgEngagement: number;
                 tradeOffApplied: string | null;
@@ -428,7 +419,9 @@ export function BrandPortalProvider({
                   creatorHandle: n.creatorHandle,
                   sessionName: `Sesi ${n.creatorHandle}`,
                   status: n.status,
-                  publicFeeIdr: Number(n.currentOfferAmount || 0),
+                  publicFeeIdr: Number(
+                    n.creatorAskedAmount ?? n.currentOfferAmount ?? 0
+                  ),
                   currentOfferIdr: Number(n.currentOfferAmount || 0),
                   projectedCpeIdr: estCpe,
                   tradeOff: n.tradeOffApplied || "Belum ada",
@@ -484,13 +477,9 @@ export function BrandPortalProvider({
         if (signal.aborted) return;
 
         const nextCeiling =
-          typeof brain.secretCeiling === "number"
-            ? brain.secretCeiling
-            : secretCeilingIdr;
+          typeof brain.secretCeiling === "number" ? brain.secretCeiling : 0;
         const nextTarget =
-          typeof brain.targetCpe === "number"
-            ? brain.targetCpe
-            : targetMaxCpeIdr;
+          typeof brain.targetCpe === "number" ? brain.targetCpe : 0;
         const nextEscalation =
           typeof brain.autoEscalateAbovePercent === "number"
             ? brain.autoEscalateAbovePercent
@@ -539,25 +528,43 @@ export function BrandPortalProvider({
 
         // Map HITL queue - NO FALLBACK to mock data
         if (Array.isArray(hitlData.items) && hitlData.items.length > 0) {
-          setHitlQueue(hitlData.items.map((item: any) => {
-            const views = Number(item.publicAvgEngagement);
-            return {
-              id: item.negotiationId,
-              sessionName: `Sesi ${item.creatorHandle}`,
-              creatorHandle: item.creatorHandle,
-              status: item.status,
-              initialOfferIdr: item.creatorAskedAmount,
-              finalOfferIdr: item.proposedAmount,
-              projectedCpeIdr: item.estimatedCpe,
-              estimatedViews: Number.isFinite(views) && views > 0 ? views : 0,
-              engagementRate: null,
-              tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
-              preLlmClean: typeof item.preLlmClean === "boolean" ? item.preLlmClean : true,
-              ceilingSafe: item.withinBudgetFence,
-              cpeValid: item.withinBudgetFence,
-              recentExcerpts: [],
-            };
-          }));
+          setHitlQueue(
+            hitlData.items.map(
+              (item: {
+                negotiationId: string;
+                creatorHandle: string;
+                status: BrandHitlQueueItem["status"];
+                creatorAskedAmount: number;
+                proposedAmount: number;
+                estimatedCpe: number;
+                publicAvgEngagement?: number;
+                tradeOffApplied?: string | null;
+                preLlmClean?: boolean;
+                withinBudgetFence: boolean;
+              }) => {
+                const views = Number(item.publicAvgEngagement);
+                return {
+                  id: item.negotiationId,
+                  sessionName: `Sesi ${item.creatorHandle}`,
+                  creatorHandle: item.creatorHandle,
+                  status: item.status,
+                  initialOfferIdr: item.creatorAskedAmount,
+                  finalOfferIdr: item.proposedAmount,
+                  projectedCpeIdr: item.estimatedCpe,
+                  estimatedViews: Number.isFinite(views) && views > 0 ? views : 0,
+                  engagementRate: null,
+                  tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
+                  preLlmClean:
+                    typeof item.preLlmClean === "boolean"
+                      ? item.preLlmClean
+                      : true,
+                  ceilingSafe: item.withinBudgetFence,
+                  cpeValid: item.withinBudgetFence,
+                  recentExcerpts: [],
+                };
+              }
+            )
+          );
         } else {
           setHitlQueue([]);
         }
@@ -565,11 +572,14 @@ export function BrandPortalProvider({
         if (!signal.aborted) {
           setIsLoading(false);
         }
-      } catch (err: any) {
-        if (err.name === 'AbortError' || signal.aborted) {
+      } catch (err: unknown) {
+        if (
+          (err instanceof Error && err.name === "AbortError") ||
+          signal.aborted
+        ) {
           return;
         }
-        console.error('Campaign hydration error:', err);
+        console.error("Campaign hydration error:", err);
         // On connection error show retryable error state; never clear session
         if (!signal.aborted) {
           setError("Tidak dapat terhubung ke server. Coba lagi.");
@@ -588,11 +598,8 @@ export function BrandPortalProvider({
       abortController.abort();
     };
   }, [
-    campaignExists,
+    canHydrateCampaign,
     campaignId,
-    campaigns.length,
-    campaignsLoaded,
-    isPlaceholderCampaignId,
     periodDays,
     reloadKey,
     router,
@@ -855,16 +862,16 @@ export function BrandPortalProvider({
         deleteCampaign,
         searchQuery,
         setSearchQuery,
-        sessions,
-        hitlQueue,
-        pendingHitlCount,
-        kpis,
-        cpeTrend,
+        sessions: canHydrateCampaign ? sessions : [],
+        hitlQueue: canHydrateCampaign ? hitlQueue : [],
+        pendingHitlCount: canHydrateCampaign ? pendingHitlCount : 0,
+        kpis: canHydrateCampaign ? kpis : null,
+        cpeTrend: canHydrateCampaign ? cpeTrend : [],
         periodDays,
         setPeriodDays,
         refreshCampaign,
         campaignNotFound,
-        isLoading,
+        isLoading: canHydrateCampaign ? isLoading : false,
         approveHitlDeal,
         requestHitlRevision,
         takeoverHitlSession,

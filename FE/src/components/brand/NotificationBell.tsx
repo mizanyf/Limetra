@@ -28,14 +28,13 @@ export function NotificationBell() {
 
   useEffect(() => {
     let active = true;
-    let timer: number | undefined;
 
     async function load() {
       try {
         const res = await apiFetch("/api/notifications");
         if (!active) return;
         if (res.status === 401) {
-          if (timer) window.clearInterval(timer);
+          window.clearInterval(timer);
           setLoading(false);
           return;
         }
@@ -57,11 +56,11 @@ export function NotificationBell() {
       }
     }
 
+    const timer = window.setInterval(load, 30000);
     load();
-    timer = window.setInterval(load, 30000);
     return () => {
       active = false;
-      if (timer) window.clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, []);
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { KreatorPortalClient } from "@/components/kreator/KreatorPortalClient";
 
 export const metadata: Metadata = {
-  title: "Portal Kreator | Limetra",
+  title: "Portal Kreator",
   description:
     "Ruang negosiasi kampanye tanpa login dengan rincian penawaran dan metrik publik kreator.",
 };
