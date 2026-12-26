@@ -8,7 +8,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
 import { apiFetch } from '@/lib/api';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
-import { useGoogleLogin } from '@react-oauth/google';
+import { GoogleLogin } from '@react-oauth/google';
 
 interface AuthSplitLayoutProps {
   mode: 'login' | 'register';
@@ -387,8 +387,8 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 
           {googleClientId && (
             <GoogleLoginButton
-              onError={() =>
-                setErrorMsg("Login dengan Google gagal. Silakan coba kembali.")
+              onError={(msg) =>
+                setErrorMsg(msg || "Login dengan Google gagal. Silakan coba kembali.")
               }
               loading={loading}
               isLogin={isLogin}
@@ -421,20 +421,19 @@ function GoogleLoginButton({
   loading,
   isLogin,
 }: {
-  onError: () => void;
+  onError: (message?: string) => void;
   loading: boolean;
   isLogin: boolean;
 }) {
   const router = useRouter();
+  const [submitting, setSubmitting] = useState(false);
 
-  const googleLogin = useGoogleLogin({
-    onSuccess: async (response: any) => {
-      await handleGoogleSuccess(response.credential);
-    },
-    onError,
-  });
-
-  async function handleGoogleSuccess(credential: string) {
+  async function handleGoogleSuccess(credential: string | undefined) {
+    if (!credential || loading || submitting) {
+      onError("Token Google tidak tersedia.");
+      return;
+    }
+    setSubmitting(true);
     try {
       const res = await apiFetch("/api/auth/google", {
         method: "POST",
@@ -442,7 +441,7 @@ function GoogleLoginButton({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        onError();
+        onError(typeof data?.error === "string" ? data.error : undefined);
         return;
       }
       if (data.token) {
@@ -454,38 +453,24 @@ function GoogleLoginButton({
       router.replace(destination);
       router.refresh();
     } catch {
-      onError();
+      onError("Tidak dapat terhubung ke server.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => googleLogin()}
-      disabled={loading}
-      className="flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-full border border-slate-200 bg-slate-50 text-sm font-semibold text-[#090514] transition-colors hover:bg-slate-100 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4.5 w-4.5">
-        <path
-          fill="#4285F4"
-          d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83Z"
-        />
-        <path
-          fill="#34A853"
-          d="M12 24c3.24 0 5.96-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
-        />
-        <path
-          fill="#FBBC05"
-          d="M5.29 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4.01-3.1Z"
-        />
-        <path
-          fill="#EA4335"
-          d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75Z"
-        />
-      </svg>
-      <span>
-        {isLogin ? 'Lanjutkan dengan Google' : 'Daftar dengan Google'}
-      </span>
-    </button>
+    <div className={`flex justify-center ${loading || submitting ? "opacity-60 pointer-events-none" : ""}`}>
+      <GoogleLogin
+        onSuccess={(credentialResponse) => {
+          void handleGoogleSuccess(credentialResponse.credential);
+        }}
+        onError={() => onError("Login dengan Google gagal. Silakan coba kembali.")}
+        text={isLogin ? "signin_with" : "signup_with"}
+        shape="pill"
+        size="large"
+        width="360"
+      />
+    </div>
   );
 }

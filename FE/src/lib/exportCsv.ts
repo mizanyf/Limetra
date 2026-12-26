@@ -7,8 +7,11 @@ export function exportToCsv({
   headers: string[];
   rows: (string | number | boolean | null | undefined)[][];
 }) {
-  const escape = (val: string | number | boolean | null | undefined) =>
-    `"${String(val ?? "").replace(/"/g, '""')}"`;
+  const escape = (val: string | number | boolean | null | undefined) => {
+    const raw = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const headerRow = headers.map(escape).join(",");
   const bodyRows = rows
     .map((row) => row.map(escape).join(","))

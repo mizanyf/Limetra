@@ -2,10 +2,11 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 
 function VerifikasiEmailContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
@@ -45,6 +46,14 @@ function VerifikasiEmailContent() {
     };
   }, [token]);
 
+  useEffect(() => {
+    if (status !== "success") return;
+    const timer = window.setTimeout(() => {
+      router.replace("/masuk");
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [status, router]);
+
   return (
     <main className="min-h-screen flex items-center justify-center bg-[#090514] px-6">
       <div className="max-w-md w-full text-center text-white">
@@ -57,21 +66,13 @@ function VerifikasiEmailContent() {
         {status === "success" && (
           <>
             <h1 className="text-2xl font-bold mb-3 text-emerald-400">Email Terverifikasi</h1>
-            <p className="text-slate-300 text-sm mb-6">{message}</p>
+            <p className="text-slate-300 text-sm mb-2">{message}</p>
+            <p className="text-slate-400 text-xs mb-6">Mengalihkan ke halaman masuk dalam 3 detik...</p>
             <Link href="/masuk" className="inline-flex items-center justify-center min-h-[44px] px-6 py-3 rounded-[10px] bg-[#6D28D9] text-sm font-semibold text-white hover:bg-[#5B21B6] transition-colors">
               Masuk Sekarang
             </Link>
           </>
         )}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              if (window.location.pathname === '/verifikasi-email') {
-                setTimeout(() => { window.location.href = '/masuk'; }, 3000);
-              }
-            `,
-          }}
-        />
         {status === "error" && (
           <>
             <h1 className="text-2xl font-bold mb-3 text-rose-400">Verifikasi Gagal</h1>

@@ -38,6 +38,7 @@ interface WorkspaceShellProps {
   switcherDot?: "emerald" | "rose";
   switcherSlot?: ReactNode;
   notificationSlot?: ReactNode;
+  bannerSlot?: ReactNode;
   navGroups: SidebarNavGroup[];
   profileInitials: string;
   profileName: string;
@@ -60,6 +61,7 @@ export function WorkspaceShell({
   switcherDot,
   switcherSlot,
   notificationSlot,
+  bannerSlot,
   navGroups,
   profileInitials,
   profileName,
@@ -78,16 +80,12 @@ export function WorkspaceShell({
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
-  useEscapeKey(mobileOpen || helpOpen || notifOpen || logoutOpen, () => {
+  useEscapeKey(mobileOpen || logoutOpen, () => {
     setMobileOpen(false);
-    setHelpOpen(false);
-    setNotifOpen(false);
     if (!loggingOut) {
       setLogoutOpen(false);
       setLogoutError("");
@@ -391,97 +389,32 @@ export function WorkspaceShell({
             ) : null}
 
             {notificationSlot ?? (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHelpOpen(false);
-                    setNotifOpen((prev) => !prev);
-                  }}
-                  aria-expanded={notifOpen}
-                  aria-haspopup="dialog"
-                  aria-label="Status dan Notifikasi Portal"
-                  className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] focus-visible:outline-2 focus-visible:outline-[#6D28D9]"
-                >
-                  <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </div>
+              <Link
+                href="/dokumentasi#notifikasi"
+                aria-label="Dokumentasi Notifikasi"
+                title="Dokumentasi Notifikasi"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] focus-visible:outline-2 focus-visible:outline-[#6D28D9]"
+              >
+                <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+              </Link>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setNotifOpen(false);
-                setHelpOpen(true);
-              }}
-              aria-label="Panduan Guardrail"
+            <Link
+              href="/dokumentasi"
+              aria-label="Buka Dokumentasi & Bantuan"
+              title="Dokumentasi & Bantuan"
               className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] focus-visible:outline-2 focus-visible:outline-[#6D28D9]"
             >
               <HelpCircle className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Link>
           </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:px-7 lg:py-6 max-w-[1440px] w-full mx-auto">
+          {bannerSlot}
           {children}
         </main>
       </div>
-
-      {helpOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#090514]/50"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="portal-help-title"
-          onClick={() => setHelpOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[14px] bg-white border border-[#EAECEF] p-6 shadow-[0_8px_30px_rgba(15,23,42,0.12)] space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <h2
-                id="portal-help-title"
-                className="text-[16px] font-semibold text-[#111827]"
-              >
-                {helpTitle}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setHelpOpen(false)}
-                aria-label="Tutup dialog bantuan"
-                className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 inline-flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6]"
-              >
-                <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </div>
-            <p className="text-[13px] text-[#4B5563] leading-relaxed">
-              {helpDescription}
-            </p>
-            <div className="rounded-[10px] bg-[#F8FAFC] border border-[#EAECEF] p-3 text-[12px] text-[#4B5563] space-y-1">
-              <p className="font-semibold text-[#111827]">Navigasi Cepat</p>
-              <div className="flex flex-wrap gap-3 pt-1">
-                <Link
-                  href="/dashboard"
-                  onClick={() => setHelpOpen(false)}
-                  className="inline-flex items-center min-h-[44px] text-[#6D28D9] font-medium hover:underline"
-                >
-                  Portal Brand
-                </Link>
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setHelpOpen(false)}
-                className="min-h-[44px] rounded-[10px] bg-[#6D28D9] px-4 text-[13px] font-semibold text-white hover:bg-[#5B21B6]"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {logoutOpen ? (
         <div

@@ -6,7 +6,8 @@ import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
 import { pool } from "../config/db";
-import { sendEmailViaResend } from "../services/email";
+import type { PoolClient } from "pg";
+import { sendEmailViaResend, getPrimaryFrontendUrl } from "../services/email";
 import {
   COOKIE_NAME,
   extractToken,
@@ -36,6 +37,36 @@ const forgotPasswordRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const resetPasswordRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    error: "Terlalu banyak percobaan reset kata sandi. Coba lagi dalam 15 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const registerRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: {
+    error: "Terlalu banyak percobaan pendaftaran. Coba lagi dalam 15 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const verifyEmailRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: {
+    error: "Terlalu banyak percobaan verifikasi email. Coba lagi dalam 15 menit.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 interface UserRow {
   id: number;
   full_name: string;
@@ -44,10 +75,11 @@ interface UserRow {
   password_hash: string;
   role: string;
   email_verified: boolean;
+  has_password?: boolean;
   created_at: Date;
 }
 
-function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: boolean }) {
+function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: boolean; has_password?: boolean }) {
   return {
     id: row.id,
     fullName: row.full_name,
@@ -55,6 +87,7 @@ function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: 
     email: row.email,
     role: row.role,
     emailVerified: row.email_verified ?? false,
+    ...(typeof row.has_password === "boolean" ? { hasPassword: row.has_password } : {}),
     createdAt: row.created_at,
   };
 }
@@ -88,7 +121,7 @@ const loginSchema = z.object({
   remember: z.boolean().optional().default(true),
 });
 
-router.post("/register", async (req: Request, res: Response) => {
+router.post("/register", registerRateLimiter, async (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -116,14 +149,14 @@ router.post("/register", async (req: Request, res: Response) => {
 
     const user = result.rows[0];
 
-    // Send verification email (non-blocking)
+    // Insert verification token first so the emailed link is guaranteed valid
     const verifyToken = crypto.randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    void pool.query(
+    await pool.query(
       `INSERT INTO email_verification_tokens (user_id, email, token, expires_at) VALUES ($1, $2, $3, $4)`,
       [user.id, email, verifyToken, expiresAt]
-    ).catch(() => {});
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    );
+    const frontendUrl = getPrimaryFrontendUrl();
     void sendEmailViaResend({
       to: email,
       subject: "Verifikasi Email Akun Limetra",
@@ -142,7 +175,7 @@ router.post("/register", async (req: Request, res: Response) => {
     );
 
     setAuthCookie(res, token, true);
-    res.status(201).json({ token, user: serializeUser(user) });
+    res.status(201).json({ token, user: serializeUser({ ...user, has_password: true }) });
   } catch (err) {
     const pgErr = err as { code?: string };
     if (pgErr.code === "23505") {
@@ -191,7 +224,10 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
     );
 
     setAuthCookie(res, token, remember);
-    res.status(200).json({ token, user: serializeUser(user) });
+    res.status(200).json({
+      token,
+      user: serializeUser({ ...user, has_password: user.password_hash !== "" }),
+    });
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ error: "Terjadi kesalahan saat memproses login." });
@@ -208,7 +244,7 @@ router.get("/me", async (req: Request, res: Response) => {
   try {
     const payload = jwt.verify(token, getJwtSecret()) as unknown as AuthTokenPayload;
     const result = await pool.query<Omit<UserRow, "password_hash">>(
-      `SELECT id, full_name, brand_name, email, role, email_verified, created_at
+      `SELECT id, full_name, brand_name, email, role, email_verified, (password_hash <> '') AS has_password, created_at
        FROM users WHERE id = $1`,
       [payload.sub]
     );
@@ -247,44 +283,20 @@ const resetPasswordSchema = z.object({
 });
 
 async function sendResetEmailViaResend(to: string, code: string): Promise<boolean> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return false;
-
-  const fromAddress = process.env.RESEND_FROM || "Limetra <onboarding@resend.dev>";
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromAddress,
-        to: [to],
-        subject: "Kode Verifikasi Reset Kata Sandi Limetra",
-        html: `
-          <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
-            <h2 style="margin-bottom: 8px;">Reset Kata Sandi Limetra</h2>
-            <p style="color: #475569; font-size: 14px;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda. Kode berlaku selama 15 menit.</p>
-            <div style="margin: 20px 0; padding: 14px 20px; border-radius: 12px; background: #F5F3FF; font-size: 28px; font-weight: 700; letter-spacing: 8px; text-align: center; color: #6D28D9;">
-              ${code}
-            </div>
-            <p style="color: #64748B; font-size: 12px;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
-          </div>
-        `,
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      console.error("Resend email failed:", res.status, errText);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error("Resend email request error:", err);
-    return false;
-  }
+  return sendEmailViaResend({
+    to,
+    subject: "Kode Verifikasi Reset Kata Sandi Limetra",
+    html: `
+      <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+        <h2 style="margin-bottom: 8px;">Reset Kata Sandi Limetra</h2>
+        <p style="color: #475569; font-size: 14px;">Gunakan kode verifikasi 6 digit berikut untuk mengatur ulang kata sandi Anda. Kode berlaku selama 15 menit.</p>
+        <div style="margin: 20px 0; padding: 14px 20px; border-radius: 12px; background: #F5F3FF; font-size: 28px; font-weight: 700; letter-spacing: 8px; text-align: center; color: #6D28D9;">
+          ${code}
+        </div>
+        <p style="color: #64748B; font-size: 12px;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
+      </div>
+    `,
+  });
 }
 
 router.post(
@@ -349,7 +361,7 @@ router.post(
   }
 });
 
-router.post("/reset-password", async (req: Request, res: Response) => {
+router.post("/reset-password", resetPasswordRateLimiter, async (req: Request, res: Response) => {
   const parsed = resetPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Data reset tidak valid." });
@@ -358,23 +370,39 @@ router.post("/reset-password", async (req: Request, res: Response) => {
 
   const { email, code, newPassword } = parsed.data;
   try {
-    const codeRes = await pool.query(
-      `SELECT id, user_id, code, expires_at, used
+    const activeRes = await pool.query(
+      `SELECT id, user_id, code, expires_at, used, failed_attempts
        FROM password_reset_codes
-       WHERE email = $1 AND code = $2 AND used = FALSE
+       WHERE email = $1 AND used = FALSE
        ORDER BY created_at DESC
        LIMIT 1`,
-      [email, code]
+      [email]
     );
 
-    const record = codeRes.rows[0];
+    const record = activeRes.rows[0];
     if (!record) {
       res.status(400).json({ error: "Kode verifikasi tidak valid atau sudah digunakan." });
       return;
     }
 
     if (new Date(record.expires_at).getTime() < Date.now()) {
+      await pool.query("UPDATE password_reset_codes SET used = TRUE WHERE id = $1", [record.id]);
       res.status(400).json({ error: "Kode verifikasi telah kedaluwarsa. Silakan minta kode baru." });
+      return;
+    }
+
+    if (record.code !== code) {
+      const nextAttempts = Number(record.failed_attempts ?? 0) + 1;
+      const invalidate = nextAttempts >= 5;
+      await pool.query(
+        "UPDATE password_reset_codes SET failed_attempts = $1, used = $2 WHERE id = $3",
+        [nextAttempts, invalidate, record.id]
+      );
+      res.status(400).json({
+        error: invalidate
+          ? "Terlalu banyak percobaan kode salah. Silakan minta kode baru."
+          : "Kode verifikasi tidak valid atau sudah digunakan.",
+      });
       return;
     }
 
@@ -412,7 +440,7 @@ router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Res
     const result = await pool.query<Omit<UserRow, "password_hash">>(
       `UPDATE users SET full_name = $1, updated_at = NOW()
        WHERE id = $2
-       RETURNING id, full_name, brand_name, email, role, created_at`,
+       RETURNING id, full_name, brand_name, email, role, email_verified, (password_hash <> '') AS has_password, created_at`,
       [name, userId]
     );
     const user = result.rows[0];
@@ -432,7 +460,7 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8, "Kata sandi baru minimal 8 karakter.").max(128, "Kata sandi baru maksimal 128 karakter."),
 });
 
-router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/change-password", authRateLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -462,7 +490,7 @@ router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, r
       }
       const valid = await bcrypt.compare(currentPassword, user.password_hash);
       if (!valid) {
-        res.status(401).json({ error: "Kata sandi saat ini tidak sesuai." });
+        res.status(403).json({ error: "Kata sandi saat ini tidak sesuai." });
         return;
       }
     }
@@ -482,17 +510,22 @@ router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, r
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-router.post("/google", async (req: Request, res: Response) => {
+const googleAuthSchema = z.object({
+  credential: z.string().trim().min(1, "Token Google tidak tersedia."),
+});
+
+router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
   if (!process.env.GOOGLE_CLIENT_ID) {
     res.status(503).json({ error: "Login Google belum dikonfigurasi. Silakan gunakan email dan kata sandi." });
     return;
   }
 
-  const { credential } = req.body;
-  if (!credential || typeof credential !== "string") {
-    res.status(400).json({ error: "Token Google tidak tersedia." });
+  const parsed = googleAuthSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Token Google tidak tersedia." });
     return;
   }
+  const { credential } = parsed.data;
 
   try {
     const ticket = await googleClient.verifyIdToken({
@@ -502,6 +535,11 @@ router.post("/google", async (req: Request, res: Response) => {
     const payload = ticket.getPayload();
     if (!payload) {
       res.status(401).json({ error: "Token Google tidak valid." });
+      return;
+    }
+
+    if (payload.email_verified !== true) {
+      res.status(401).json({ error: "Email Google Anda belum terverifikasi." });
       return;
     }
 
@@ -534,7 +572,7 @@ router.post("/google", async (req: Request, res: Response) => {
          RETURNING id, full_name, brand_name, email, role, created_at, email_verified`,
         [name, brandName, email, ""]
       );
-      user = insertResult.rows[0] as unknown as UserRow;
+      user = { ...(insertResult.rows[0] as unknown as UserRow), password_hash: "" };
     }
 
     const token = jwt.sign(
@@ -544,7 +582,10 @@ router.post("/google", async (req: Request, res: Response) => {
     );
 
     setAuthCookie(res, token, true);
-    res.status(200).json({ token, user: serializeUser(user) });
+    res.status(200).json({
+      token,
+      user: serializeUser({ ...user, has_password: false }),
+    });
   } catch (err) {
     console.error("Google auth error:", err);
     res.status(401).json({ error: "Gagal memverifikasi akun Google." });
@@ -556,35 +597,42 @@ const verifyEmailSchema = z.object({
   token: z.string().trim().min(1, "Token verifikasi wajib diisi."),
 });
 
-router.post("/verify-email", async (req: Request, res: Response) => {
+router.post("/verify-email", verifyEmailRateLimiter, async (req: Request, res: Response) => {
   const parsed = verifyEmailSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Token tidak valid." });
     return;
   }
 
+  let client: PoolClient | undefined;
   try {
-    const result = await pool.query(
-      `SELECT id, user_id, email, expires_at, used FROM email_verification_tokens WHERE token = $1`,
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const consumed = await client.query(
+      `UPDATE email_verification_tokens
+       SET used = TRUE
+       WHERE token = $1 AND used = FALSE AND expires_at > NOW()
+       RETURNING user_id`,
       [parsed.data.token]
     );
-    const row = result.rows[0];
-    if (!row || row.used) {
-      res.status(400).json({ error: "Token verifikasi tidak valid atau sudah terpakai." });
-      return;
-    }
-    if (new Date(row.expires_at) < new Date()) {
-      res.status(400).json({ error: "Token verifikasi sudah kedaluwarsa." });
+    const row = consumed.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      res.status(400).json({ error: "Token verifikasi tidak valid, sudah terpakai, atau kedaluwarsa." });
       return;
     }
 
-    await pool.query("UPDATE users SET email_verified = TRUE, updated_at = NOW() WHERE id = $1", [row.user_id]);
-    await pool.query("UPDATE email_verification_tokens SET used = TRUE WHERE id = $1", [row.id]);
+    await client.query("UPDATE users SET email_verified = TRUE, updated_at = NOW() WHERE id = $1", [row.user_id]);
+    await client.query("COMMIT");
 
     res.status(200).json({ status: "ok", message: "Email berhasil diverifikasi." });
   } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
     console.error("Verify email error:", err);
     res.status(500).json({ error: "Gagal memverifikasi email." });
+  } finally {
+    client?.release();
   }
 });
 
@@ -620,7 +668,7 @@ router.post("/resend-verification", resendVerificationRateLimiter, requireAuth, 
       [userId, user.email, verifyToken, expiresAt]
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = getPrimaryFrontendUrl();
     void sendEmailViaResend({
       to: user.email,
       subject: "Verifikasi Email Akun Limetra",

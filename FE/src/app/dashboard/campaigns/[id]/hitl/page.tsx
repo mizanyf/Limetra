@@ -14,10 +14,12 @@ export default function BrandHitlQueuePage() {
   const {
     hitlQueue,
     searchQuery,
+    targetMaxCpeIdr,
     approveHitlDeal,
     requestHitlRevision,
     takeoverHitlSession,
   } = useBrandPortal();
+  const cpeThreshold = targetMaxCpeIdr > 0 ? targetMaxCpeIdr : 500;
 
   const [filter, setFilter] = useState<QueueFilter>("PENDING_APPROVAL");
   const [selectedId, setSelectedId] = useState<string>(hitlQueue[0]?.id ?? "");
@@ -203,7 +205,7 @@ export default function BrandHitlQueuePage() {
                       </span>
                       <span
                         className={
-                          item.projectedCpeIdr <= 500
+                          item.projectedCpeIdr <= cpeThreshold
                             ? "font-semibold text-[#047857]"
                             : "font-semibold text-[#BE123C]"
                         }
@@ -292,7 +294,7 @@ export default function BrandHitlQueuePage() {
                   <dt className="text-[12px] text-[#526075]">Proyeksi CPE</dt>
                   <dd
                     className={`text-[16px] font-semibold tabular-nums mt-1 ${
-                      activeItem.projectedCpeIdr <= 500
+                      activeItem.projectedCpeIdr <= cpeThreshold
                         ? "text-[#047857]"
                         : "text-[#BE123C]"
                     }`}

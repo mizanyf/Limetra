@@ -16,6 +16,7 @@ export interface AuthUser {
   brandName: string;
   email: string;
   role: string;
+  emailVerified: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -76,6 +77,7 @@ export async function requireAuth(
       brandName: row.brand_name,
       email: row.email,
       role: row.role,
+      emailVerified: Boolean(row.email_verified),
     };
     next();
   } catch {

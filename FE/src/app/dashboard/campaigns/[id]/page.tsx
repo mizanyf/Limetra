@@ -50,7 +50,9 @@ export default function BrandCampaignOverviewPage() {
     setPeriodDays,
     refreshCampaign,
     takeoverSessionById,
+    targetMaxCpeIdr,
   } = useBrandPortal();
+  const cpeThreshold = targetMaxCpeIdr > 0 ? targetMaxCpeIdr : 500;
 
   const isPlaceholderCampaign =
     campaignId === "demo" || campaignId === "new";
@@ -565,7 +567,7 @@ export default function BrandCampaignOverviewPage() {
                       <td className="py-3.5 px-4 tabular-nums whitespace-nowrap">
                         <span
                           className={
-                            row.projectedCpeIdr <= 500
+                            row.projectedCpeIdr <= cpeThreshold
                               ? "font-semibold text-[#047857]"
                               : "font-semibold text-[#BE123C]"
                           }

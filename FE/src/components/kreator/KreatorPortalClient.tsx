@@ -104,6 +104,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
   const [currentOfferIdr, setCurrentOfferIdr] = useState<number>(0);
   const [tradeOffs, setTradeOffs] = useState<KreatorTradeOffOption[]>([]);
   const [draftMessage, setDraftMessage] = useState<string>("");
+  const [askedAmountInput, setAskedAmountInput] = useState<string>("");
   const [formError, setFormError] = useState<string>("");
   const [isReplying, setIsReplying] = useState<boolean>(false);
   const [isStarting, setIsStarting] = useState<boolean>(false);
@@ -120,18 +121,26 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
   const mobileDrawerTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     async function loadSession() {
       try {
-        const res = await apiFetch(`/api/negotiate/${encodeURIComponent(token)}`);
+        const res = await apiFetch(`/api/negotiate/${encodeURIComponent(token)}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           setError(res.status === 404 ? "Tautan tidak valid" : "Gagal memuat sesi");
           setLoading(false);
           return;
         }
         const data = await res.json();
+        if (controller.signal.aborted) return;
         setSessionData(data);
         setStatus(data.status as ContractStatus);
-        setCurrentOfferIdr(Number(data.dealCard?.currentOfferAmount ?? 0));
+        const initialOffer = Number(data.dealCard?.currentOfferAmount ?? 0);
+        const initialAsk = Number(data.dealCard?.creatorAskedAmount ?? 0);
+        setCurrentOfferIdr(initialOffer);
+        setAskedAmountInput(String(initialAsk > 0 ? initialAsk : initialOffer > 0 ? initialOffer : ""));
         setMessages(data.messages.map((m: any) => ({
           id: m.id,
           sender: normalizeSender(m.sender),
@@ -146,12 +155,14 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
           enabled: Boolean(data.tradeOffApplied && data.tradeOffApplied === opt.label)
         })));
         setLoading(false);
-      } catch {
+      } catch (err: unknown) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
         setError("Koneksi gagal");
         setLoading(false);
       }
     }
     loadSession();
+    return () => controller.abort();
   }, [token]);
 
   useEffect(() => {
@@ -211,6 +222,11 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
       setFormError("Mohon tulis pesan terlebih dahulu.");
       return;
     }
+    const parsedAsked = Math.round(Number(askedAmountInput));
+    if (!Number.isFinite(parsedAsked) || parsedAsked <= 0) {
+      setFormError("Masukkan nominal penawaran Anda (lebih dari Rp0).");
+      return;
+    }
     if (status !== "NEGOTIATING" || isReplying) return;
 
     setFormError("");
@@ -228,7 +244,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
     try {
       const res = await apiFetch(`/api/negotiate/${encodeURIComponent(token)}/counter`, {
         method: "POST",
-        body: JSON.stringify({ askedAmount: currentOfferIdr, message: cleanText }),
+        body: JSON.stringify({ askedAmount: parsedAsked, message: cleanText }),
       });
 
       if (!res.ok) {
@@ -355,8 +371,6 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
     );
   }
 
-  const activeTradeOffLabels = tradeOffs.filter((t) => t.enabled).map((t) => t.title);
-  const projectedCpeIdr = 15000; // ponytail: skip client-side CPE calc, backend owns it
   const deliverables: string[] = Array.isArray(sessionData.campaign.deliverables)
     ? sessionData.campaign.deliverables.filter(
         (item: unknown): item is string => typeof item === "string" && item.trim().length > 0
@@ -531,8 +545,24 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
             )}
           </div>
 
-          <form onSubmit={handleFormSubmit} className="p-5 border-t border-white/[0.08]">
-            {formError && <p className="text-xs text-red-400 mb-2">{formError}</p>}
+          <form onSubmit={handleFormSubmit} className="p-5 border-t border-white/[0.08] space-y-2.5">
+            {formError && <p role="alert" className="text-xs text-red-400">{formError}</p>}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <label htmlFor="kreator-asked-amount" className="text-xs text-slate-300 shrink-0">
+                Nominal Penawaran (Rp)
+              </label>
+              <input
+                id="kreator-asked-amount"
+                type="number"
+                min={1}
+                step={50000}
+                value={askedAmountInput}
+                onChange={(e) => setAskedAmountInput(e.target.value)}
+                disabled={status !== "NEGOTIATING" || isReplying}
+                placeholder="Contoh: 12000000"
+                className="w-full sm:w-52 bg-white/5 border border-white/10 rounded-xl px-3.5 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:opacity-50"
+              />
+            </div>
             <div className="flex gap-2">
               <textarea
                 value={draftMessage}
@@ -631,13 +661,21 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
               Ketik nominal penawaran atau diskusi deliverables. AI akan membantu
               mencapai kesepakatan terbaik.
             </p>
-            <button
-              type="button"
-              onClick={() => setHelpOpen(false)}
-              className="mt-4 w-full min-h-[44px] py-2 bg-violet-600 hover:bg-violet-700 rounded-lg"
-            >
-              Tutup
-            </button>
+            <div className="mt-4 flex flex-col gap-2">
+              <Link
+                href="/dokumentasi#negosiasi"
+                className="w-full min-h-[44px] inline-flex items-center justify-center rounded-lg border border-white/15 text-sm font-medium text-slate-200 hover:bg-white/5"
+              >
+                Baca Panduan Lengkap
+              </Link>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                className="w-full min-h-[44px] py-2 bg-violet-600 hover:bg-violet-700 rounded-lg text-sm font-semibold"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}

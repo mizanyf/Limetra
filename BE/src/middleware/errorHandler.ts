@@ -17,6 +17,12 @@ export function errorHandler(
     return;
   }
 
+  const errWithStatus = err as { status?: number; message?: string };
+  if (errWithStatus?.status === 403) {
+    res.status(403).json({ error: errWithStatus.message || "Akses ditolak." });
+    return;
+  }
+
   console.error("Unhandled API error:", err);
   res.status(500).json({ error: "Terjadi kesalahan internal pada server." });
 }

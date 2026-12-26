@@ -1,3 +1,20 @@
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function getPrimaryFrontendUrl(): string {
+  const first = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((s) => s.trim())
+    .find(Boolean);
+  return first || "http://localhost:3000";
+}
+
 export async function sendEmailViaResend({
   to,
   subject,

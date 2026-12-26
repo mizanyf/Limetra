@@ -20,7 +20,7 @@ interface TraceStep {
   step: number;
   title: string;
   detail: string;
-  status: "LOLOS" | "AKTIF";
+  status: "LOLOS" | "AKTIF" | "DIBLOKIR";
   latencyMs: number;
 }
 
@@ -356,7 +356,11 @@ export default function BrandAgentBrainPage() {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857]">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                        item.status === "DIBLOKIR" ? "text-[#BE123C]" : "text-[#047857]"
+                      }`}
+                    >
                       <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       {item.status}
                     </span>

@@ -140,8 +140,11 @@ export default function BrandSettingsPage() {
   // --- Akun Saya ---
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [profileFetchError, setProfileFetchError] = useState("");
+  const [profileReloadKey, setProfileReloadKey] = useState(0);
   const [profileSuccess, setProfileSuccess] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -175,6 +178,7 @@ export default function BrandSettingsPage() {
   useEffect(() => {
     let active = true;
     async function fetchProfile() {
+      setProfileFetchError("");
       try {
         const res = await apiFetch("/api/auth/me");
         if (!active) return;
@@ -183,19 +187,31 @@ export default function BrandSettingsPage() {
           return;
         }
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.user) {
+        if (!res.ok) {
+          setProfileFetchError(
+            typeof data?.error === "string" && data.error
+              ? data.error
+              : "Gagal memuat data profil akun."
+          );
+          return;
+        }
+        if (data?.user) {
           setProfileName(data.user.fullName || "");
           setProfileEmail(data.user.email || "");
+          if (typeof data.user.hasPassword === "boolean") {
+            setHasPassword(data.user.hasPassword);
+          }
         }
       } catch {
         if (!active) return;
+        setProfileFetchError("Tidak dapat terhubung ke server untuk memuat profil.");
       }
     }
     fetchProfile();
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, profileReloadKey]);
 
   // Fetch team members
   useEffect(() => {
@@ -223,7 +239,12 @@ export default function BrandSettingsPage() {
         }
 
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
           setTeamMembers([]);
           setTeamError(
             typeof data?.error === "string" && data.error
@@ -233,7 +254,12 @@ export default function BrandSettingsPage() {
           return;
         }
 
-        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
         setTeamMembers(Array.isArray(data.members) ? data.members : []);
       } catch (err) {
         if (!active) return;
@@ -279,6 +305,11 @@ export default function BrandSettingsPage() {
         return;
       }
 
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setSaved(true);
@@ -306,6 +337,11 @@ export default function BrandSettingsPage() {
         method: "PATCH",
         body: JSON.stringify({ name: profileName.trim() }),
       });
+
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
 
       if (res.status === 401) {
         handleUnauthorized(router);
@@ -346,6 +382,7 @@ export default function BrandSettingsPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPwdSuccess(true);
+        setHasPassword(true);
         setCurrentPassword("");
         setNewPassword("");
         setTimeout(() => setPwdSuccess(false), 3000);
@@ -435,6 +472,21 @@ export default function BrandSettingsPage() {
                 </label>
               </div>
 
+              {profileFetchError ? (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12px] text-[#BE123C]"
+                >
+                  <span className="font-medium">{profileFetchError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setProfileReloadKey((k) => k + 1)}
+                    className="font-semibold text-[#5B21B6] hover:underline"
+                  >
+                    Coba Lagi
+                  </button>
+                </div>
+              ) : null}
               {profileError ? (
                 <p role="alert" className="text-[12px] font-medium text-[#BE123C]">
                   {profileError}
@@ -473,9 +525,11 @@ export default function BrandSettingsPage() {
                   <span className="text-[12px] font-medium text-[#475569]">
                     Kata Sandi Saat Ini
                   </span>
-                  <p className="text-[11px] text-[#526075]">
-                    Boleh dikosongkan jika Anda masuk via Google (belum punya kata sandi lokal).
-                  </p>
+                  {hasPassword === false ? (
+                    <p className="text-[11px] text-[#526075]">
+                      Boleh dikosongkan jika Anda masuk via Google (belum punya kata sandi lokal).
+                    </p>
+                  ) : null}
                   <input
                     type="password"
                     value={currentPassword}

@@ -14,6 +14,7 @@ import {
 } from "@/lib/mock/admin.mock";
 import { formatIdr, formatNumberId } from "@/lib/mock/types";
 import { getCurrentWibTime } from "@/lib/format";
+import { apiFetch } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export default function AdminSandboxPage() {
@@ -51,9 +52,13 @@ export default function AdminSandboxPage() {
     setLastRunTime("14:28:09 WIB");
   }
 
-  function confirmReset() {
-    handleReset();
-    setResetConfirmOpen(false);
+  async function confirmReset() {
+    try {
+      await apiFetch("/api/admin/sandbox/reset", { method: "POST" }).catch(() => {});
+    } finally {
+      handleReset();
+      setResetConfirmOpen(false);
+    }
   }
 
   function handleRunSimulation() {

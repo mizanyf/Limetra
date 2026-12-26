@@ -13,13 +13,26 @@ import {
   TradeOffRule,
 } from "../guardrails/engine";
 import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
-import { sendEmailViaResend } from "../services/email";
+import { escapeHtml, sendEmailViaResend } from "../services/email";
 import { createNotification } from "./notifications";
 import { makeId } from "../utils/id";
 
 const router = Router();
 
 const counterEmailCooldown = new Map<string, number>();
+
+function canSendCounterEmail(negotiationId: string): boolean {
+  const now = Date.now();
+  if (counterEmailCooldown.size > 500) {
+    for (const [k, ts] of counterEmailCooldown.entries()) {
+      if (now - ts >= 60_000) counterEmailCooldown.delete(k);
+    }
+  }
+  const lastSent = counterEmailCooldown.get(negotiationId) || 0;
+  if (now - lastSent < 60_000) return false;
+  counterEmailCooldown.set(negotiationId, now);
+  return true;
+}
 
 const counterRateLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -126,7 +139,7 @@ router.get("/:token", async (req: Request, res: Response) => {
   }
 });
 
-router.post("/:token/start", async (req: Request, res: Response) => {
+router.post("/:token/start", counterRateLimiter, async (req: Request, res: Response) => {
   const token = String(req.params.token);
   let client: PoolClient | undefined;
   try {
@@ -192,6 +205,43 @@ router.post("/:token/start", async (req: Request, res: Response) => {
     );
 
     await client.query("COMMIT");
+
+    void (async () => {
+      try {
+        const brandRes = await pool.query(
+          `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
+          [row.campaign_id]
+        );
+        const brandUser = brandRes.rows[0];
+        if (brandUser) {
+          if (row.notify_hitl !== false) {
+            const safeHandle = escapeHtml(String(row.creator_handle));
+            const safeTitle = escapeHtml(String(row.campaign_title || ""));
+            await sendEmailViaResend({
+              to: brandUser.email,
+              subject: `Menunggu Persetujuan HITL - ${row.campaign_title || "Kampanye"}`,
+              html: `
+                <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+                  <h2 style="margin-bottom: 8px;">Kreator Menerima Usulan Negosiasi</h2>
+                  <p style="color: #475569; font-size: 14px;">Kreator <strong>${safeHandle}</strong> menyetujui usulan untuk kampanye <strong>${safeTitle}</strong> senilai <strong>${formatIdr(Number(row.current_offer_amount))}</strong>.</p>
+                  <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau dan menyetujui kontrak akhir.</p>
+                </div>
+              `,
+            }).catch(() => {});
+          }
+          await createNotification({
+            userId: brandUser.id,
+            title: "Menunggu Persetujuan Akhir",
+            message: `${row.creator_handle} menerima usulan ${formatIdr(Number(row.current_offer_amount))} untuk ${row.campaign_title || "kampanye"}.`,
+            type: "INFO",
+            link: `/dashboard/campaigns/${row.campaign_id}/hitl`,
+          });
+        }
+      } catch (err) {
+        console.error("Tradeoff notification error:", err);
+      }
+    })();
+
     res.status(200).json({ status: "NEGOTIATING" });
   } catch (err) {
     await client?.query("ROLLBACK").catch(() => {});
@@ -224,36 +274,39 @@ router.post(
 
   let client: PoolClient | undefined;
   try {
-    client = await pool.connect();
-    await client.query("BEGIN");
-
-    const result = await client.query(
+    // 1. Read snapshot without holding a row lock during external LLM HTTP call
+    const snapRes = await pool.query(
       `SELECT
          n.id, n.campaign_id, n.creator_handle, n.status,
          n.public_avg_engagement, n.rounds_used, n.brief,
          c.secret_ceiling, c.target_cpe, c.max_rounds,
          c.title AS campaign_title, c.deliverables,
-         c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent
+         c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent,
+         c.manual_takeover_active, c.notify_hitl, c.notify_escalation
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
-       WHERE n.token = $1
-       FOR UPDATE OF n`,
+       WHERE n.token = $1`,
       [token]
     );
 
-    const row = result.rows[0];
-    if (!row) {
-      await client.query("ROLLBACK");
+    const snap = snapRes.rows[0];
+    if (!snap) {
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
       return;
     }
 
-    if (row.status !== "NEGOTIATING") {
-      await client.query("ROLLBACK");
+    if (snap.manual_takeover_active) {
+      res.status(409).json({
+        error: "Sesi negosiasi sedang diambil alih manual oleh tim brand.",
+      });
+      return;
+    }
+
+    if (snap.status !== "NEGOTIATING") {
       const message =
-        row.status === "INVITED"
+        snap.status === "INVITED"
           ? "Sesi masih berstatus INVITED. Kreator harus memulai negosiasi terlebih dahulu."
-          : `Sesi negosiasi berstatus ${row.status} dan tidak dapat menerima penawaran baru.`;
+          : `Sesi negosiasi berstatus ${snap.status} dan tidak dapat menerima penawaran baru.`;
       res.status(409).json({ error: message });
       return;
     }
@@ -263,6 +316,18 @@ router.post(
 
     // Pre-LLM filter: block prompt injection before any model call & log incident
     if (injectionCheck.blocked) {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const lockRes = await client.query(
+        `SELECT id, status FROM negotiations WHERE id = $1 FOR UPDATE`,
+        [snap.id]
+      );
+      if (lockRes.rows[0]?.status !== "NEGOTIATING") {
+        await client.query("ROLLBACK");
+        res.status(409).json({ error: "Status sesi sudah berubah. Muat ulang halaman." });
+        return;
+      }
+
       const blockedMsgId = makeId("msg");
       const safeReplyId = makeId("msg");
       const safeReply =
@@ -271,24 +336,24 @@ router.post(
       await client.query(
         `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount, blocked)
          VALUES ($1, $2, 'creator', $3, $4, TRUE)`,
-        [blockedMsgId, row.id, message, Math.round(askedAmount)]
+        [blockedMsgId, snap.id, message, Math.round(askedAmount)]
       );
       const safeReplyRes = await client.query(
         `INSERT INTO negotiation_messages (id, negotiation_id, sender, body)
          VALUES ($1, $2, 'ai', $3)
          RETURNING id, sender, body, created_at`,
-        [safeReplyId, row.id, safeReply]
+        [safeReplyId, snap.id, safeReply]
       );
       await client.query(
         `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
          VALUES ($1, $2, $3, 'PROMPT_INJECTION', 'HIGH', $4, 'BLOCKED_PRE_LLM', $5)`,
-        [makeId("log"), row.campaign_id, row.id, row.creator_handle, injectionCheck.reason]
+        [makeId("log"), snap.campaign_id, snap.id, snap.creator_handle, injectionCheck.reason]
       );
 
       await client.query("COMMIT");
       const safeReplyRow = safeReplyRes.rows[0];
       res.status(200).json({
-        status: row.status,
+        status: snap.status,
         blocked: true,
         reply: {
           id: safeReplyRow.id,
@@ -300,34 +365,49 @@ router.post(
       return;
     }
 
-    const nextRounds = Number(row.rounds_used) + 1;
-    const rules = Array.isArray(row.trade_off_rules) ? (row.trade_off_rules as TradeOffRule[]) : [];
+    const expectedRoundsUsed = Number(snap.rounds_used);
+    const nextRounds = expectedRoundsUsed + 1;
+    const rules = Array.isArray(snap.trade_off_rules) ? (snap.trade_off_rules as TradeOffRule[]) : [];
 
     const evaluation = evaluateCounterOffer({
       askedAmount,
-      secretCeiling: Number(row.secret_ceiling),
-      targetCpe: Number(row.target_cpe),
-      publicAvgEngagement: Number(row.public_avg_engagement),
-      allowNonCashTradeOff: Boolean(row.allow_non_cash_tradeoff),
+      secretCeiling: Number(snap.secret_ceiling),
+      targetCpe: Number(snap.target_cpe),
+      publicAvgEngagement: Number(snap.public_avg_engagement),
+      allowNonCashTradeOff: Boolean(snap.allow_non_cash_tradeoff),
       tradeOffRules: rules,
-      autoEscalateAbovePercent: Number(row.auto_escalate_above_percent),
+      autoEscalateAbovePercent: Number(snap.auto_escalate_above_percent),
       roundsUsed: nextRounds,
-      maxRounds: Number(row.max_rounds),
+      maxRounds: Number(snap.max_rounds),
     });
 
-    // Guardrail menentukan status & nominal; Gemini hanya memparafrase balasan
-    // dari data aman (tanpa secretCeiling / pesan mentah kreator).
+    // External Gemini API call happens OUTSIDE DB transaction/row lock
     const reply = await composeNegotiationReply({
       nextStatus: evaluation.nextStatus,
       askedAmount,
       offerAmount: evaluation.offerAmount,
-      secretCeiling: Number(row.secret_ceiling),
+      secretCeiling: Number(snap.secret_ceiling),
       suggestedTradeOff: evaluation.suggestedTradeOff,
       deterministicReply: evaluation.replyBody,
-      campaignTitle: row.campaign_title,
-      deliverables: row.deliverables,
-      brief: row.brief,
+      campaignTitle: snap.campaign_title,
+      deliverables: snap.deliverables,
+      brief: snap.brief,
     });
+
+    // 2. Short atomic transaction with optimistic concurrency guard
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const lockRes = await client.query(
+      `SELECT id, status, rounds_used FROM negotiations WHERE id = $1 FOR UPDATE`,
+      [snap.id]
+    );
+    const locked = lockRes.rows[0];
+    if (!locked || locked.status !== "NEGOTIATING" || Number(locked.rounds_used) !== expectedRoundsUsed) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "Status atau ronde sesi sudah berubah. Muat ulang halaman." });
+      return;
+    }
 
     const creatorMsgId = makeId("msg");
     const aiMsgId = makeId("msg");
@@ -335,13 +415,13 @@ router.post(
     await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount)
        VALUES ($1, $2, 'creator', $3, $4)`,
-      [creatorMsgId, row.id, message, Math.round(askedAmount)]
+      [creatorMsgId, snap.id, message, Math.round(askedAmount)]
     );
     const aiReplyRes = await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
        VALUES ($1, $2, 'ai', $3, $4)
        RETURNING id, sender, body, created_at`,
-      [aiMsgId, row.id, reply.body, evaluation.offerAmount]
+      [aiMsgId, snap.id, reply.body, evaluation.offerAmount]
     );
     const updated = await client.query(
       `UPDATE negotiations
@@ -351,7 +431,7 @@ router.post(
            rounds_used = $4,
            trade_off_applied = COALESCE($5, trade_off_applied),
            updated_at = NOW()
-       WHERE id = $6 AND status = $7
+       WHERE id = $6 AND status = 'NEGOTIATING' AND rounds_used = $7
        RETURNING id`,
       [
         evaluation.nextStatus,
@@ -359,8 +439,8 @@ router.post(
         evaluation.offerAmount,
         nextRounds,
         evaluation.suggestedTradeOff,
-        row.id,
-        "NEGOTIATING",
+        snap.id,
+        expectedRoundsUsed,
       ]
     );
     if (updated.rowCount === 0) {
@@ -373,9 +453,9 @@ router.post(
        VALUES ($1, $2, $3, 'GUARDRAIL_CHECK', 'INFO', $4, $5, $6)`,
       [
         makeId("log"),
-        row.campaign_id,
-        row.id,
-        row.creator_handle,
+        snap.campaign_id,
+        snap.id,
+        snap.creator_handle,
         `STATUS_${evaluation.nextStatus}`,
         `Tawaran kreator ${formatIdr(askedAmount)} dievaluasi deterministik -> usulan ${formatIdr(evaluation.offerAmount)} (balasan: ${
           reply.engine === "gemini" && reply.model
@@ -387,29 +467,31 @@ router.post(
 
     await client.query("COMMIT");
 
-    // Throttle email notifikasi counter-offer (60 detik per negotiation_id)
-    const now = Date.now();
-    const lastSent = counterEmailCooldown.get(row.id) || 0;
-    const shouldSendEmail = now - lastSent >= 60_000;
-    if (shouldSendEmail) counterEmailCooldown.set(row.id, now);
+    const shouldSendEmail =
+      canSendCounterEmail(snap.id) &&
+      (evaluation.nextStatus === "ESCALATED"
+        ? snap.notify_escalation !== false
+        : snap.notify_hitl !== false);
 
-    // Notifikasi email ke brand tentang counter-offer (fire-and-forget, non-blocking)
+    // Notifikasi email & in-app ke brand (fire-and-forget, non-blocking)
     void (async () => {
       try {
         const brandRes = await pool.query(
           `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
-          [row.campaign_id]
+          [snap.campaign_id]
         );
         const brandUser = brandRes.rows[0];
         if (brandUser) {
+          const safeHandle = escapeHtml(String(snap.creator_handle));
+          const safeTitle = escapeHtml(String(snap.campaign_title));
           if (shouldSendEmail) {
             await sendEmailViaResend({
               to: brandUser.email,
-              subject: `Penawaran Negosiasi Baru - ${row.campaign_title}`,
+              subject: `Penawaran Negosiasi Baru - ${snap.campaign_title}`,
               html: `
                 <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
                   <h2 style="margin-bottom: 8px;">Penawaran Negosiasi Baru dari Kreator</h2>
-                  <p style="color: #475569; font-size: 14px;">Kreator <strong>${row.creator_handle}</strong> telah mengajukan penawaran baru untuk kampanye <strong>${row.campaign_title}</strong>.</p>
+                  <p style="color: #475569; font-size: 14px;">Kreator <strong>${safeHandle}</strong> telah mengajukan penawaran baru untuk kampanye <strong>${safeTitle}</strong>.</p>
                   <p style="color: #475569; font-size: 14px;">Nominal penawaran: <strong>${formatIdr(Math.round(askedAmount))}</strong> | Usulan saat ini: <strong>${formatIdr(evaluation.offerAmount)}</strong></p>
                   <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau dan merespons penawaran ini.</p>
                 </div>
@@ -419,13 +501,15 @@ router.post(
 
           await createNotification({
             userId: brandUser.id,
-            title: "Penawaran Negosiasi Baru",
-            message: `${row.creator_handle} mengajukan penawaran baru untuk ${row.campaign_title}.`,
-            type: "INFO",
-            link: `/dashboard/campaigns/${row.campaign_id}/hitl`,
+            title: evaluation.nextStatus === "ESCALATED" ? "Negosiasi Dieskalasi" : "Penawaran Negosiasi Baru",
+            message: `${snap.creator_handle} mengajukan penawaran baru untuk ${snap.campaign_title}.`,
+            type: evaluation.nextStatus === "ESCALATED" ? "WARNING" : "INFO",
+            link: `/dashboard/campaigns/${snap.campaign_id}/hitl`,
           });
         }
-      } catch {}
+      } catch (notifErr) {
+        console.error("Counter notification error:", notifErr);
+      }
     })();
 
     const aiReply = aiReplyRes.rows[0];
@@ -454,7 +538,7 @@ router.post(
   }
 });
 
-router.post("/:token/tradeoff", async (req: Request, res: Response) => {
+router.post("/:token/tradeoff", counterRateLimiter, async (req: Request, res: Response) => {
   const token = String(req.params.token);
   const parsed = tradeOffSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -473,7 +557,8 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
     await client.query("BEGIN");
 
     const result = await client.query(
-      `SELECT n.id, n.campaign_id, n.creator_handle, n.status, n.current_offer_amount, c.trade_off_rules
+      `SELECT n.id, n.campaign_id, n.creator_handle, n.status, n.current_offer_amount,
+              c.trade_off_rules, c.title AS campaign_title, c.notify_hitl
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
        WHERE n.token = $1
@@ -498,12 +583,12 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
 
     const rules = Array.isArray(row.trade_off_rules) ? (row.trade_off_rules as TradeOffRule[]) : [];
     const chosen = parsed.data.tradeOffOptionId
-      ? rules.find((r) => r.id === parsed.data.tradeOffOptionId)
+      ? rules.find((r) => r.id === parsed.data.tradeOffOptionId && r.enabled !== false)
       : null;
 
     if (parsed.data.tradeOffOptionId && !chosen) {
       await client.query("ROLLBACK");
-      res.status(400).json({ error: "Opsi trade-off tidak ditemukan." });
+      res.status(400).json({ error: "Opsi trade-off tidak ditemukan atau sedang nonaktif." });
       return;
     }
 
@@ -536,6 +621,43 @@ router.post("/:token/tradeoff", async (req: Request, res: Response) => {
     );
 
     await client.query("COMMIT");
+
+    void (async () => {
+      try {
+        const brandRes = await pool.query(
+          `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
+          [row.campaign_id]
+        );
+        const brandUser = brandRes.rows[0];
+        if (brandUser) {
+          if (row.notify_hitl !== false) {
+            const safeHandle = escapeHtml(String(row.creator_handle));
+            const safeTitle = escapeHtml(String(row.campaign_title || ""));
+            await sendEmailViaResend({
+              to: brandUser.email,
+              subject: `Menunggu Persetujuan HITL - ${row.campaign_title || "Kampanye"}`,
+              html: `
+                <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+                  <h2 style="margin-bottom: 8px;">Kreator Menerima Usulan Negosiasi</h2>
+                  <p style="color: #475569; font-size: 14px;">Kreator <strong>${safeHandle}</strong> menyetujui usulan untuk kampanye <strong>${safeTitle}</strong> senilai <strong>${formatIdr(Number(row.current_offer_amount))}</strong>.</p>
+                  <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau dan menyetujui kontrak akhir.</p>
+                </div>
+              `,
+            }).catch(() => {});
+          }
+          await createNotification({
+            userId: brandUser.id,
+            title: "Menunggu Persetujuan Akhir",
+            message: `${row.creator_handle} menerima usulan ${formatIdr(Number(row.current_offer_amount))} untuk ${row.campaign_title || "kampanye"}.`,
+            type: "INFO",
+            link: `/dashboard/campaigns/${row.campaign_id}/hitl`,
+          });
+        }
+      } catch (err) {
+        console.error("Tradeoff notification error:", err);
+      }
+    })();
+
     res.status(200).json({
       status: "PENDING_APPROVAL",
       tradeOffApplied: chosen ? chosen.label : null,

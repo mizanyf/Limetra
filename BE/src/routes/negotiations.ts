@@ -9,7 +9,7 @@ import {
   formatIdr,
 } from "../guardrails/engine";
 import { makeId } from "../utils/id";
-import { sendEmailViaResend } from "../services/email";
+import { escapeHtml, sendEmailViaResend } from "../services/email";
 import { createNotification } from "./notifications";
 
 const router = Router();
@@ -36,7 +36,7 @@ async function getOwnedNegotiationForUpdate(
   userId: number
 ) {
   const res = await client.query(
-    `SELECT n.*, c.user_id, c.title AS campaign_title, c.deliverables, c.usage_rights_days, u.brand_name
+    `SELECT n.*, c.user_id, c.title AS campaign_title, c.deliverables, c.usage_rights_days, c.notify_hitl, u.brand_name
      FROM negotiations n
      JOIN campaigns c ON c.id = n.campaign_id
      JOIN users u ON u.id = c.user_id
@@ -227,18 +227,22 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
         );
         const brandUser = brandRes.rows[0];
         if (brandUser) {
-          await sendEmailViaResend({
-            to: brandUser.email,
-            subject: `Kesepakatan Negosiasi Disetujui - ${check.row.campaign_title}`,
-            html: `
-              <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
-                <h2 style="margin-bottom: 8px;">Kesepakatan Negosiasi Disetujui</h2>
-                <p style="color: #475569; font-size: 14px;">Kesepakatan negosiasi untuk kampanye <strong>${check.row.campaign_title}</strong> dengan kreator <strong>${check.row.creator_handle}</strong> telah disetujui.</p>
-                <p style="color: #475569; font-size: 14px;">Nilai akhir: <strong>${formatIdr(Number(check.row.current_offer_amount))}</strong></p>
-                <p style="color: #64748B; font-size: 12px;">Unduh dokumen kontrak PDF dari dashboard Limetra.</p>
-              </div>
-            `,
-          }).catch(() => {});
+          if (check.row.notify_hitl !== false) {
+            const safeTitle = escapeHtml(String(check.row.campaign_title));
+            const safeHandle = escapeHtml(String(check.row.creator_handle));
+            await sendEmailViaResend({
+              to: brandUser.email,
+              subject: `Kesepakatan Negosiasi Disetujui - ${check.row.campaign_title}`,
+              html: `
+                <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+                  <h2 style="margin-bottom: 8px;">Kesepakatan Negosiasi Disetujui</h2>
+                  <p style="color: #475569; font-size: 14px;">Kesepakatan negosiasi untuk kampanye <strong>${safeTitle}</strong> dengan kreator <strong>${safeHandle}</strong> telah disetujui.</p>
+                  <p style="color: #475569; font-size: 14px;">Nilai akhir: <strong>${formatIdr(Number(check.row.current_offer_amount))}</strong></p>
+                  <p style="color: #64748B; font-size: 12px;">Unduh dokumen kontrak PDF dari dashboard Limetra.</p>
+                </div>
+              `,
+            }).catch(() => {});
+          }
 
           await createNotification({
             userId: brandUser.id,
@@ -334,18 +338,23 @@ router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) =
         );
         const brandUser = brandRes.rows[0];
         if (brandUser) {
-          await sendEmailViaResend({
-            to: brandUser.email,
-            subject: `Penawaran Negosiasi Ditolak - ${check.row.campaign_title}`,
-            html: `
-              <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
-                <h2 style="margin-bottom: 8px;">Penawaran Negosiasi Ditolak</h2>
-                <p style="color: #475569; font-size: 14px;">Penawaran negosiasi untuk kampanye <strong>${check.row.campaign_title}</strong> dengan kreator <strong>${check.row.creator_handle}</strong> telah ditolak.</p>
-                ${parsed.data.reason ? `<p style="color: #475569; font-size: 14px;">Alasan: ${parsed.data.reason}</p>` : ""}
-                <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau detail penolakan.</p>
-              </div>
-            `,
-          }).catch(() => {});
+          if (check.row.notify_hitl !== false) {
+            const safeTitle = escapeHtml(String(check.row.campaign_title));
+            const safeHandle = escapeHtml(String(check.row.creator_handle));
+            const safeReason = parsed.data.reason ? escapeHtml(parsed.data.reason) : "";
+            await sendEmailViaResend({
+              to: brandUser.email,
+              subject: `Penawaran Negosiasi Ditolak - ${check.row.campaign_title}`,
+              html: `
+                <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
+                  <h2 style="margin-bottom: 8px;">Penawaran Negosiasi Ditolak</h2>
+                  <p style="color: #475569; font-size: 14px;">Penawaran negosiasi untuk kampanye <strong>${safeTitle}</strong> dengan kreator <strong>${safeHandle}</strong> telah ditolak.</p>
+                  ${safeReason ? `<p style="color: #475569; font-size: 14px;">Alasan: ${safeReason}</p>` : ""}
+                  <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau detail penolakan.</p>
+                </div>
+              `,
+            }).catch(() => {});
+          }
 
           await createNotification({
             userId: brandUser.id,

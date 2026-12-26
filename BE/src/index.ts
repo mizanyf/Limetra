@@ -14,6 +14,7 @@ import notificationsRouter from "./routes/notifications";
 dotenv.config();
 
 const app = express();
+app.set("trust proxy", 1);
 const port = Number(process.env.PORT) || 4000;
 const frontendOrigins = (process.env.FRONTEND_URL || "")
   .split(",")
@@ -25,6 +26,9 @@ if (process.env.NODE_ENV === "production" && frontendOrigins.length === 0) {
     "FRONTEND_URL harus diisi pada BE/.env saat NODE_ENV=production (hindari fallback localhost)."
   );
 }
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET is not configured in BE/.env");
+}
 
 app.use(
   cors({
@@ -33,7 +37,9 @@ app.use(
         callback(null, true);
         return;
       }
-      callback(new Error("Origin tidak diizinkan oleh CORS."));
+      const corsErr = new Error("Origin tidak diizinkan oleh CORS.") as Error & { status?: number };
+      corsErr.status = 403;
+      callback(corsErr);
     },
     credentials: true,
   })

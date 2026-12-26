@@ -25,7 +25,7 @@ interface ApiMessage {
 }
 
 function mapSender(sender: unknown): TakeoverMessage["sender"] {
-  if (sender === "kreator") return "kreator";
+  if (sender === "creator" || sender === "kreator") return "kreator";
   if (sender === "brand") return "brand";
   return "ai";
 }

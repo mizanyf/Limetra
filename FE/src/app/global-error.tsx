@@ -1,24 +1,35 @@
 "use client";
 
+import { ErrorView } from "@/components/ErrorView";
+
 export default function GlobalError({
-  error,
+  error: _error,
   reset,
 }: {
-  error: Error;
+  error: Error & { digest?: string };
   reset: () => void;
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#090514] text-white">
-      <div className="text-center px-6 py-20">
-        <h1 className="text-4xl font-bold mb-3">Terjadi Kesalahan Fatal</h1>
-        <p className="text-slate-300 mb-6">{error?.message || "Aplikasi mengalami error."}</p>
-        <button
-          onClick={() => reset()}
-          className="min-h-[44px] px-6 py-3 rounded-[10px] bg-[#6D28D9] text-sm font-semibold text-white hover:bg-[#5B21B6] transition-colors"
-        >
-          Coba Lagi
-        </button>
-      </div>
-    </div>
+    <html lang="id">
+      <body
+        style={{
+          margin: 0,
+          backgroundColor: "#090514",
+          color: "#FFFFFF",
+          fontFamily: "system-ui, -apple-system, sans-serif",
+        }}
+        className="min-h-screen bg-[#090514] text-white antialiased"
+      >
+        <ErrorView
+          code="500"
+          title="Terjadi Kesalahan"
+          description="Halaman ini mengalami gangguan sementara. Silakan coba lagi atau kembali ke beranda."
+          onRetry={() => reset()}
+          retryLabel="Coba Lagi"
+          homeLabel="Kembali ke Beranda"
+          withThreeBackdrop={false}
+        />
+      </body>
+    </html>
   );
 }

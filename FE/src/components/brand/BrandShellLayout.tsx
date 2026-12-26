@@ -147,7 +147,12 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   } = useBrandPortal();
   const [createOpen, setCreateOpen] = useState(false);
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
+  const [profileName, setProfileName] = useState("Brand Manager");
+  const [profileBrand, setProfileBrand] = useState("Pemilik Kampanye");
   const [dismissed, setDismissed] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendStatus, setResendStatus] = useState<"" | "sent" | "error">("");
+  const [resendMsg, setResendMsg] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -157,15 +162,25 @@ function BrandShellInner({ children }: { children: ReactNode }) {
         if (!active) return;
         if (res.ok) {
           const data = await res.json().catch(() => ({}));
+          if (!active) return;
           setEmailVerified(!!data?.user?.emailVerified);
+          if (typeof data?.user?.fullName === "string" && data.user.fullName.trim()) {
+            setProfileName(data.user.fullName.trim());
+          }
+          if (typeof data?.user?.brandName === "string" && data.user.brandName.trim()) {
+            setProfileBrand(data.user.brandName.trim());
+          }
         } else if (res.status === 401) {
           setEmailVerified(null);
         }
       } catch {
-        setEmailVerified(null);
+        if (active) setEmailVerified(null);
       }
     }
     fetchMe();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const showVerificationBanner = emailVerified === false;
@@ -250,32 +265,58 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
+  async function handleResendVerification() {
+    if (resending) return;
+    setResending(true);
+    setResendStatus("");
+    setResendMsg("");
+    try {
+      const res = await apiFetch("/api/auth/resend-verification", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setResendStatus("sent");
+        setResendMsg(data?.message || "Email verifikasi telah dikirim.");
+      } else {
+        setResendStatus("error");
+        setResendMsg(data?.error || "Gagal mengirim ulang verifikasi.");
+      }
+    } catch {
+      setResendStatus("error");
+      setResendMsg("Tidak dapat terhubung ke server.");
+    } finally {
+      setResending(false);
+    }
+  }
+
   const verificationBanner =
     showVerificationBanner && !dismissed ? (
-      <div className="sticky top-0 z-40 border-b border-slate-700/30 px-6 sm:px-7 bg-[#090514]/40 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-            <p className="text-[12px] text-slate-300 leading-none">
+      <div className="mb-5 rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-2.5 text-amber-900">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+            <p className="text-[12.5px] leading-snug">
               Email Anda belum terverifikasi.{" "}
               <button
                 type="button"
-                onClick={() => {
-                  void apiFetch("/api/auth/resend-verification", {
-                    method: "POST",
-                  }).catch(() => {});
-                }}
-                className="ml-1 text-xs text-[#6D28D9] underline underline-offset-2 hover:text-[#A78BFA] transition-colors"
+                onClick={handleResendVerification}
+                disabled={resending}
+                className="ml-1 font-semibold text-[#5B21B6] underline underline-offset-2 hover:text-[#4C1D95] disabled:opacity-50"
               >
-                Kirim ulang
+                {resending ? "Mengirim..." : "Kirim ulang"}
               </button>
+              {resendStatus === "sent" && resendMsg ? (
+                <span className="ml-2 text-[#047857] font-medium">{resendMsg}</span>
+              ) : null}
+              {resendStatus === "error" && resendMsg ? (
+                <span className="ml-2 text-[#BE123C] font-medium">{resendMsg}</span>
+              ) : null}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setDismissed(true)}
             aria-label="Tutup peringatan"
-            className="min-h-[26px] min-w-[26px] inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-300 hover:bg-white/[0.04] transition-colors"
+            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-amber-700 hover:bg-amber-100 transition-colors shrink-0"
           >
             ×
           </button>
@@ -339,9 +380,15 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     },
   ];
 
+  const initials = profileName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("") || "BM";
+
   return (
     <>
-      {verificationBanner}
       <WorkspaceShell
         logoHref="/dashboard"
         logoLabel="Kembali ke Dashboard"
@@ -350,10 +397,11 @@ function BrandShellInner({ children }: { children: ReactNode }) {
           <BrandCampaignSwitcher onOpenCreate={() => setCreateOpen(true)} />
         }
         notificationSlot={<NotificationBell />}
+        bannerSlot={verificationBanner}
         navGroups={navGroups}
-        profileInitials="BM"
-        profileName="Brand Manager"
-        profileRole="Pemilik Kampanye"
+        profileInitials={initials}
+        profileName={profileName}
+        profileRole={profileBrand}
         roleLabel="Portal Brand"
         topbarStatusText={
           manualTakeoverActive ? "Chat Diambil Alih" : "Sistem Berjalan Normal"

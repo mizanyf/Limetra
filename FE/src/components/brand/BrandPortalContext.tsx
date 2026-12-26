@@ -10,12 +10,10 @@ import {
 import { useRouter } from "next/navigation";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { formatWibTime } from "@/lib/format";
-import {
-  BRAND_AGENT_BRAIN_DEFAULTS,
-  BRAND_TRADEOFF_RULES,
-  type BrandHitlQueueItem,
-  type BrandNegotiationSession,
-  type BrandTradeOffRule,
+import type {
+  BrandHitlQueueItem,
+  BrandNegotiationSession,
+  BrandTradeOffRule,
 } from "@/lib/mock/brand.mock";
 
 export interface CampaignSummary {
@@ -151,32 +149,21 @@ export function BrandPortalProvider({
   const [periodDays, setPeriodDays] = useState(30);
   const [hydrateNotFound, setHydrateNotFound] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [secretCeilingIdr, setSecretCeilingIdr] = useState(
-    BRAND_AGENT_BRAIN_DEFAULTS.secretCeilingIdr
-  );
-  const [targetMaxCpeIdr, setTargetMaxCpeIdr] = useState(
-    BRAND_AGENT_BRAIN_DEFAULTS.targetMaxCpeIdr
-  );
-  const [escalationThresholdPct, setEscalationThresholdPct] = useState(
-    BRAND_AGENT_BRAIN_DEFAULTS.escalationThresholdPct
-  );
-  const [manualTakeoverActive, setManualTakeoverActive] = useState(
-    BRAND_AGENT_BRAIN_DEFAULTS.manualTakeoverActive
-  );
+  const [secretCeilingIdr, setSecretCeilingIdr] = useState(0);
+  const [targetMaxCpeIdr, setTargetMaxCpeIdr] = useState(0);
+  const [escalationThresholdPct, setEscalationThresholdPct] = useState(135);
+  const [manualTakeoverActive, setManualTakeoverActive] = useState(false);
   const [maxRounds, setMaxRounds] = useState(5);
   const [allowNonCashTradeOff, setAllowNonCashTradeOff] = useState(true);
-  const [tradeOffRules, setTradeOffRules] = useState<BrandTradeOffRule[]>(
-    BRAND_TRADEOFF_RULES
-  );
+  const [tradeOffRules, setTradeOffRules] = useState<BrandTradeOffRule[]>([]);
   const [savedBrain, setSavedBrain] = useState<BrainSnapshot>({
-    secretCeilingIdr: BRAND_AGENT_BRAIN_DEFAULTS.secretCeilingIdr,
-    targetMaxCpeIdr: BRAND_AGENT_BRAIN_DEFAULTS.targetMaxCpeIdr,
-    escalationThresholdPct:
-      BRAND_AGENT_BRAIN_DEFAULTS.escalationThresholdPct,
-    manualTakeoverActive: BRAND_AGENT_BRAIN_DEFAULTS.manualTakeoverActive,
+    secretCeilingIdr: 0,
+    targetMaxCpeIdr: 0,
+    escalationThresholdPct: 135,
+    manualTakeoverActive: false,
     maxRounds: 5,
     allowNonCashTradeOff: true,
-    tradeOffRules: BRAND_TRADEOFF_RULES,
+    tradeOffRules: [],
   });
   const [savingAgentBrain, setSavingAgentBrain] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -430,6 +417,7 @@ export function BrandPortalProvider({
                 publicAvgEngagement: number;
                 tradeOffApplied: string | null;
                 status: BrandNegotiationSession["status"];
+                updatedAt?: string;
               }) => {
                 const estCpe = Math.round(
                   Number(n.currentOfferAmount || 0) /
@@ -444,7 +432,7 @@ export function BrandPortalProvider({
                   currentOfferIdr: Number(n.currentOfferAmount || 0),
                   projectedCpeIdr: estCpe,
                   tradeOff: n.tradeOffApplied || "Belum ada",
-                  updatedAt: formatWibTime(new Date()),
+                  updatedAt: formatWibTime(n.updatedAt || new Date()),
                 };
               }
             )
@@ -506,7 +494,7 @@ export function BrandPortalProvider({
         const nextEscalation =
           typeof brain.autoEscalateAbovePercent === "number"
             ? brain.autoEscalateAbovePercent
-            : BRAND_AGENT_BRAIN_DEFAULTS.escalationThresholdPct;
+            : 135;
         const nextManual = Boolean(brain.manualTakeoverActive);
         const nextMaxRounds =
           typeof brain.maxRounds === "number" ? brain.maxRounds : 5;
@@ -516,7 +504,7 @@ export function BrandPortalProvider({
             : true;
         const nextRules = Array.isArray(brain.tradeOffRules)
           ? mapTradeOffRules(brain.tradeOffRules)
-          : BRAND_TRADEOFF_RULES;
+          : [];
 
         setSecretCeilingIdr(nextCeiling);
         setTargetMaxCpeIdr(nextTarget);
@@ -564,7 +552,7 @@ export function BrandPortalProvider({
               estimatedViews: Number.isFinite(views) && views > 0 ? views : 0,
               engagementRate: null,
               tradeOffAgreed: item.tradeOffApplied || "Tidak ada",
-              preLlmClean: true,
+              preLlmClean: typeof item.preLlmClean === "boolean" ? item.preLlmClean : true,
               ceilingSafe: item.withinBudgetFence,
               cpeValid: item.withinBudgetFence,
               recentExcerpts: [],

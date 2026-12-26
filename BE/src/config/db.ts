@@ -94,8 +94,8 @@ export async function initDatabase(): Promise<void> {
 
     ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS deliverables JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS brief TEXT;
-    CREATE UNIQUE INDEX IF NOT EXISTS negotiations_campaign_creator_handle_key
-      ON negotiations (campaign_id, creator_handle);
+    CREATE UNIQUE INDEX IF NOT EXISTS negotiations_campaign_creator_handle_lower_key
+      ON negotiations (campaign_id, LOWER(creator_handle));
 
     CREATE TABLE IF NOT EXISTS negotiation_messages (
       id VARCHAR(40) PRIMARY KEY,
@@ -138,8 +138,10 @@ export async function initDatabase(): Promise<void> {
       code VARCHAR(6) NOT NULL,
       expires_at TIMESTAMPTZ NOT NULL,
       used BOOLEAN NOT NULL DEFAULT FALSE,
+      failed_attempts INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE password_reset_codes ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0;
 
     CREATE TABLE IF NOT EXISTS email_verification_tokens (
       id SERIAL PRIMARY KEY,

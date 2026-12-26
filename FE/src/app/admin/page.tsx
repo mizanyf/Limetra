@@ -71,6 +71,17 @@ export default function AdminAiOpsPage() {
         </div>
       </div>
 
+      <div
+        role="note"
+        className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900"
+      >
+        Catatan: Grafik latensi &amp; aktivitas runtime di halaman ini masih menggunakan data simulasi lokal. Gunakan{" "}
+        <Link href="/admin/audit-logs" className="font-semibold underline">
+          Audit Logs
+        </Link>{" "}
+        untuk data kejadian nyata dari server.
+      </div>
+
       <section
         aria-label="Ringkasan telemetri AI Ops"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"

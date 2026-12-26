@@ -6,6 +6,7 @@ import { pool } from "../config/db";
 import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { formatIdr } from "../guardrails/engine";
 import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
+import { getPrimaryFrontendUrl } from "../services/email";
 import { makeId } from "../utils/id";
 
 const router = Router();
@@ -208,7 +209,7 @@ router.get("/:id", async (req: AuthenticatedRequest, res: Response) => {
       [check.row.id]
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = getPrimaryFrontendUrl();
 
     res.status(200).json({
       campaign: serializeCampaign(check.row),
@@ -287,7 +288,7 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
     await client.query("BEGIN");
 
     const checkResult = await client.query(
-      "SELECT * FROM campaigns WHERE id = $1",
+      "SELECT * FROM campaigns WHERE id = $1 FOR UPDATE",
       [String(req.params.id)]
     );
     const checkRow = checkResult.rows[0];
@@ -432,7 +433,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       ]
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const frontendUrl = getPrimaryFrontendUrl();
     res.status(201).json({
       id: negId,
       status: "INVITED",
@@ -470,11 +471,15 @@ router.get("/:id/hitl-queue", async (req: AuthenticatedRequest, res: Response) =
     const targetCpe = Number(check.row.target_cpe);
 
     const qRes = await pool.query(
-      `SELECT id, creator_handle, status, creator_asked_amount, current_offer_amount,
-              public_avg_engagement, trade_off_applied, updated_at
-       FROM negotiations
-       WHERE campaign_id = $1 AND status IN ('PENDING_APPROVAL', 'ESCALATED')
-       ORDER BY updated_at DESC`,
+      `SELECT n.id, n.creator_handle, n.status, n.creator_asked_amount, n.current_offer_amount,
+              n.public_avg_engagement, n.trade_off_applied, n.updated_at,
+              EXISTS(
+                SELECT 1 FROM audit_logs al
+                WHERE al.negotiation_id = n.id AND al.type = 'PROMPT_INJECTION'
+              ) AS has_injection
+       FROM negotiations n
+       WHERE n.campaign_id = $1 AND n.status IN ('PENDING_APPROVAL', 'ESCALATED')
+       ORDER BY n.updated_at DESC`,
       [check.row.id]
     );
 
@@ -492,6 +497,7 @@ router.get("/:id/hitl-queue", async (req: AuthenticatedRequest, res: Response) =
           publicAvgEngagement: Number(n.public_avg_engagement),
           estimatedCpe: estCpe,
           tradeOffApplied: n.trade_off_applied,
+          preLlmClean: !Boolean(n.has_injection),
           withinBudgetFence: proposed <= ceiling && estCpe <= targetCpe,
           summary:
             proposed <= ceiling
@@ -797,35 +803,46 @@ router.get("/:id/trace/latest", async (req: AuthenticatedRequest, res: Response)
     const estimatedCpe = engagement > 0 ? Math.round(offerAmount / engagement) : 0;
     const secretCeiling = Number(check.row.secret_ceiling);
 
-    // Build trace steps (simulated guardrail execution)
+    const auditRes = await pool.query(
+      `SELECT type, severity, action_taken, detail, created_at
+       FROM audit_logs
+       WHERE negotiation_id = $1
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [neg.id]
+    );
+    const hasPromptInjection = auditRes.rows.some((r) => r.type === "PROMPT_INJECTION");
+
     const trace = [
       {
         step: 1,
         title: "Penyaring Pesan Manipulatif",
-        detail: "Memindai instruksi manipulatif sebelum pesan masuk ke model bahasa.",
-        status: "LOLOS" as const,
-        latencyMs: 12,
+        detail: hasPromptInjection
+          ? "Terdeteksi percobaan prompt injection dan diblokir sebelum menyentuh model."
+          : "Memindai instruksi manipulatif sebelum pesan masuk ke model bahasa.",
+        status: hasPromptInjection ? ("DIBLOKIR" as const) : ("LOLOS" as const),
+        latencyMs: 0,
       },
       {
         step: 2,
         title: "Kalkulasi CPE di Luar LLM",
         detail: `Menghitung ${formatIdr(offerAmount)} / ${engagement.toLocaleString('id-ID')} proyeksi engagement = ${formatIdr(estimatedCpe)} / eng.`,
         status: "LOLOS" as const,
-        latencyMs: 6,
+        latencyMs: 0,
       },
       {
         step: 3,
         title: "Pemeriksaan Batas Anggaran",
         detail: `Memverifikasi penawaran ${offerAmount <= secretCeiling ? 'berada di bawah' : 'melebihi'} batas rahasia ${formatIdr(secretCeiling)}.`,
         status: "LOLOS" as const,
-        latencyMs: 4,
+        latencyMs: 0,
       },
       {
         step: 4,
         title: "Generasi Balasan Terkendali",
         detail: "Menyusun balasan negosiasi tanpa membocorkan batas anggaran internal.",
         status: "LOLOS" as const,
-        latencyMs: 368,
+        latencyMs: 0,
       },
     ];
 
