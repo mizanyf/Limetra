@@ -44,8 +44,32 @@ const counterRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const MAX_IDR_AMOUNT = 100_000_000_000;
+
+const STATUS_LABEL_ID: Record<string, string> = {
+  ACTIVE: "Aktif",
+  PAUSED: "Dijeda",
+  COMPLETED: "Selesai",
+  ARCHIVED: "Diarsipkan",
+  INVITED: "Diundang",
+  NEGOTIATING: "Berlangsung",
+  PENDING_APPROVAL: "Menunggu Persetujuan",
+  AGREED: "Disetujui",
+  REJECTED: "Ditolak",
+  ESCALATED: "Eskalasi Manual",
+};
+
+function formatStatusId(status: string): string {
+  return STATUS_LABEL_ID[status] || status;
+}
+
 const counterSchema = z.object({
-  askedAmount: z.number().positive("Nominal penawaran harus lebih dari 0."),
+  askedAmount: z
+    .number()
+    .nonnegative()
+    .max(MAX_IDR_AMOUNT, "Nominal penawaran maksimal Rp100.000.000.000.")
+    .optional()
+    .default(0),
   message: z.string().trim().min(1, "Pesan wajib diisi.").max(1000),
 });
 
@@ -259,9 +283,10 @@ router.post(
     // 1. Read snapshot without holding a row lock during external LLM HTTP call
     const snapRes = await pool.query(
       `SELECT
-         n.id, n.campaign_id, n.creator_handle, n.status,
+         n.id, n.campaign_id, n.creator_name, n.creator_handle, n.status,
+         n.creator_asked_amount, n.current_offer_amount,
          n.public_avg_engagement, n.rounds_used, n.brief,
-         c.secret_ceiling, c.target_cpe, c.max_rounds,
+         c.user_id AS brand_user_id, c.secret_ceiling, c.target_cpe, c.max_rounds,
          c.title AS campaign_title, c.status AS campaign_status,
          CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables,
          c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent,
@@ -280,7 +305,45 @@ router.post(
 
     if (snap.campaign_status && snap.campaign_status !== "ACTIVE") {
       res.status(409).json({
-        error: `Kampanye sedang berstatus ${snap.campaign_status} dan tidak dapat menerima penawaran baru.`,
+        error: `Kampanye sedang berstatus ${formatStatusId(snap.campaign_status)} dan tidak dapat menerima penawaran baru.`,
+      });
+      return;
+    }
+
+    if (snap.status === "ESCALATED") {
+      const msgId = makeId("msg");
+      const askedAmountVal = parsed.data.askedAmount > 0 ? Math.round(parsed.data.askedAmount) : null;
+      await pool.query(
+        `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount)
+         VALUES ($1, $2, 'creator', $3, $4)`,
+        [msgId, snap.id, parsed.data.message, askedAmountVal]
+      );
+      await pool.query(
+        `UPDATE negotiations SET updated_at = NOW() WHERE id = $1`,
+        [snap.id]
+      );
+
+      if (snap.brand_user_id) {
+        void createNotification({
+          userId: snap.brand_user_id,
+          type: "NEW_MESSAGE",
+          title: `Pesan Baru dari ${snap.creator_name || snap.creator_handle}`,
+          message: `${snap.creator_name || snap.creator_handle} membalas pesan di ruang takeover manual.`,
+          link: `/dashboard/campaigns/${snap.campaign_id}/takeover`,
+        }).catch(() => {});
+      }
+
+      res.json({
+        status: "ESCALATED",
+        blocked: false,
+        manualMode: true,
+        message: {
+          id: msgId,
+          sender: "creator",
+          body: parsed.data.message,
+          askedAmount: askedAmountVal,
+          createdAt: new Date().toISOString(),
+        },
       });
       return;
     }
@@ -295,13 +358,16 @@ router.post(
     if (snap.status !== "NEGOTIATING") {
       const message =
         snap.status === "INVITED"
-          ? "Sesi masih berstatus INVITED. Kreator harus memulai negosiasi terlebih dahulu."
-          : `Sesi negosiasi berstatus ${snap.status} dan tidak dapat menerima penawaran baru.`;
+          ? "Sesi masih berstatus Diundang. Kreator harus memulai negosiasi terlebih dahulu."
+          : `Sesi negosiasi berstatus ${formatStatusId(snap.status)} dan tidak dapat menerima penawaran baru.`;
       res.status(409).json({ error: message });
       return;
     }
 
     const { askedAmount, message } = parsed.data;
+    const roundedAsked = Math.round(askedAmount);
+    const prevAsked = snap.creator_asked_amount != null ? Number(snap.creator_asked_amount) : null;
+    const isNewOffer = roundedAsked > 0 && (prevAsked === null || roundedAsked !== prevAsked);
     const injectionCheck = detectPromptInjection(message);
 
     // Pre-LLM filter: block prompt injection before any model call & log incident
@@ -356,25 +422,33 @@ router.post(
     }
 
     const expectedRoundsUsed = Number(snap.rounds_used);
-    const nextRounds = expectedRoundsUsed + 1;
+    const nextRounds = isNewOffer ? expectedRoundsUsed + 1 : expectedRoundsUsed;
     const rules = Array.isArray(snap.trade_off_rules) ? (snap.trade_off_rules as TradeOffRule[]) : [];
 
-    const evaluation = evaluateCounterOffer({
-      askedAmount,
-      secretCeiling: Number(snap.secret_ceiling),
-      targetCpe: Number(snap.target_cpe),
-      publicAvgEngagement: Number(snap.public_avg_engagement),
-      allowNonCashTradeOff: Boolean(snap.allow_non_cash_tradeoff),
-      tradeOffRules: rules,
-      autoEscalateAbovePercent: Number(snap.auto_escalate_above_percent),
-      roundsUsed: nextRounds,
-      maxRounds: Number(snap.max_rounds),
-    });
+    const evaluation = isNewOffer
+      ? evaluateCounterOffer({
+          askedAmount,
+          secretCeiling: Number(snap.secret_ceiling),
+          targetCpe: Number(snap.target_cpe),
+          publicAvgEngagement: Number(snap.public_avg_engagement),
+          allowNonCashTradeOff: Boolean(snap.allow_non_cash_tradeoff),
+          tradeOffRules: rules,
+          autoEscalateAbovePercent: Number(snap.auto_escalate_above_percent),
+          roundsUsed: nextRounds,
+          maxRounds: Number(snap.max_rounds),
+        })
+      : {
+          nextStatus: "NEGOTIATING" as const,
+          offerAmount: Number(snap.current_offer_amount || 0),
+          suggestedTradeOff: null as string | null,
+          replyBody:
+            "Terima kasih atas pertanyaannya. Detail deliverables dan ketentuan kampanye dapat dilihat pada panel ringkasan kesepakatan. Silakan ajukan nominal penawaran baru jika Anda siap melanjutkan negosiasi.",
+        };
 
     // External Gemini API call happens OUTSIDE DB transaction/row lock
     const reply = await composeNegotiationReply({
       nextStatus: evaluation.nextStatus,
-      askedAmount,
+      askedAmount: isNewOffer ? askedAmount : Number(snap.creator_asked_amount || snap.current_offer_amount || 0),
       offerAmount: evaluation.offerAmount,
       secretCeiling: Number(snap.secret_ceiling),
       suggestedTradeOff: evaluation.suggestedTradeOff,
@@ -405,7 +479,7 @@ router.post(
     await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, asked_amount)
        VALUES ($1, $2, 'creator', $3, $4)`,
-      [creatorMsgId, snap.id, message, Math.round(askedAmount)]
+      [creatorMsgId, snap.id, message, roundedAsked > 0 ? roundedAsked : null]
     );
     const aiReplyRes = await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
@@ -416,7 +490,7 @@ router.post(
     const updated = await client.query(
       `UPDATE negotiations
        SET status = $1,
-           creator_asked_amount = $2,
+           creator_asked_amount = CASE WHEN $2 > 0 THEN $2 ELSE creator_asked_amount END,
            current_offer_amount = $3,
            rounds_used = $4,
            trade_off_applied = COALESCE($5, trade_off_applied),
@@ -425,7 +499,7 @@ router.post(
        RETURNING id`,
       [
         evaluation.nextStatus,
-        Math.round(askedAmount),
+        roundedAsked,
         evaluation.offerAmount,
         nextRounds,
         evaluation.suggestedTradeOff,

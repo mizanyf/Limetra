@@ -3,7 +3,12 @@ import type { PoolClient } from "pg";
 import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
-import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
+import {
+  AuthenticatedRequest,
+  requireAuth,
+  requireRole,
+  requireVerifiedEmail,
+} from "../middleware/auth";
 import { formatIdr } from "../guardrails/engine";
 import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
 import { getPrimaryFrontendUrl } from "../services/email";
@@ -34,20 +39,36 @@ function serializeCampaign(row: Record<string, unknown>) {
   };
 }
 
-const createCampaignSchema = z.object({
-  title: z.string().trim().min(3, "Judul kampanye minimal 3 karakter.").max(180),
-  totalBudget: z.number().positive("Total budget harus lebih dari 0."),
-  secretCeiling: z.number().positive("Plafon rahasia harus lebih dari 0."),
-  targetCpe: z.number().positive("Target CPE harus lebih dari 0."),
-  deliverables: z.array(z.string().trim().min(1)).optional().default(["1 Reels", "2 Story"]),
-  usageRightsDays: z.number().int().min(0).max(365).optional().default(30),
-});
+const MAX_IDR_AMOUNT = 100_000_000_000;
+
+const createCampaignSchema = z
+  .object({
+    title: z.string().trim().min(3, "Judul kampanye minimal 3 karakter.").max(180),
+    totalBudget: z
+      .number()
+      .positive("Total budget harus lebih dari 0.")
+      .max(MAX_IDR_AMOUNT, "Total anggaran maksimal Rp100.000.000.000."),
+    secretCeiling: z
+      .number()
+      .positive("Plafon rahasia harus lebih dari 0.")
+      .max(MAX_IDR_AMOUNT, "Batas rahasia maksimal Rp100.000.000.000."),
+    targetCpe: z
+      .number()
+      .positive("Target CPE harus lebih dari 0.")
+      .max(MAX_IDR_AMOUNT, "Target CPE maksimal Rp100.000.000.000."),
+    deliverables: z.array(z.string().trim().min(1)).optional().default(["1 Reels", "2 Story"]),
+    usageRightsDays: z.number().int().min(0).max(365).optional().default(30),
+  })
+  .refine((d) => d.secretCeiling <= d.totalBudget, {
+    message: "Batas rahasia per kreator tidak boleh melebihi total anggaran.",
+    path: ["secretCeiling"],
+  });
 
 const updateCampaignSchema = z.object({
   title: z.string().trim().min(3).max(180).optional(),
-  totalBudget: z.number().positive().optional(),
-  secretCeiling: z.number().positive().optional(),
-  targetCpe: z.number().positive().optional(),
+  totalBudget: z.number().positive().max(MAX_IDR_AMOUNT, "Total anggaran maksimal Rp100.000.000.000.").optional(),
+  secretCeiling: z.number().positive().max(MAX_IDR_AMOUNT, "Batas rahasia maksimal Rp100.000.000.000.").optional(),
+  targetCpe: z.number().positive().max(MAX_IDR_AMOUNT, "Target CPE maksimal Rp100.000.000.000.").optional(),
   deliverables: z.array(z.string().trim().min(1)).optional(),
   usageRightsDays: z.number().int().min(0).max(365).optional(),
   status: z.enum(["ACTIVE", "PAUSED", "COMPLETED"]).optional(),
@@ -65,7 +86,7 @@ const inviteCreatorSchema = z.object({
       message:
         "Format handle kreator tidak valid. Gunakan huruf, angka, titik, atau garis bawah (2–30 karakter).",
     }),
-  initialAsk: z.number().nonnegative().optional().default(0),
+  initialAsk: z.number().nonnegative().max(MAX_IDR_AMOUNT, "Nominal maksimal Rp100.000.000.000.").optional().default(0),
   publicAvgEngagement: z.number().int().positive().optional().default(25000),
   deliverables: z
     .union([
@@ -169,7 +190,7 @@ router.get("/", async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-router.post("/", async (req: AuthenticatedRequest, res: Response) => {
+router.post("/", requireVerifiedEmail, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = createCampaignSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Data kampanye tidak valid." });
@@ -250,6 +271,34 @@ router.patch("/:id", async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const d = parsed.data;
+    const nextBudget =
+      d.totalBudget !== undefined ? Math.round(d.totalBudget) : Number(check.row.total_budget);
+    const nextCeiling =
+      d.secretCeiling !== undefined ? Math.round(d.secretCeiling) : Number(check.row.secret_ceiling);
+
+    if (nextCeiling > nextBudget) {
+      res.status(400).json({
+        error: "Batas rahasia per kreator tidak boleh melebihi total anggaran kampanye.",
+      });
+      return;
+    }
+
+    if (d.totalBudget !== undefined) {
+      const committedRes = await pool.query(
+        `SELECT COALESCE(SUM(current_offer_amount), 0) AS committed
+         FROM negotiations
+         WHERE campaign_id = $1 AND status = 'AGREED'`,
+        [check.row.id]
+      );
+      const committed = Number(committedRes.rows[0]?.committed || 0);
+      if (nextBudget < committed) {
+        res.status(409).json({
+          error: `Total anggaran tidak boleh lebih kecil dari total deal disetujui (${formatIdr(committed)}).`,
+        });
+        return;
+      }
+    }
+
     const result = await pool.query(
       `UPDATE campaigns
        SET title = COALESCE($1, title),
@@ -336,6 +385,12 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
       [campaignId]
     );
 
+    // Clean up campaign notifications for the owner
+    await client.query(
+      "DELETE FROM notifications WHERE user_id = $1 AND link LIKE $2",
+      [req.user!.id, `/dashboard/campaigns/${campaignId}%`]
+    );
+
     // Finally, delete the campaign itself
     await client.query(
       "DELETE FROM campaigns WHERE id = $1",
@@ -353,13 +408,14 @@ router.delete("/:id", async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:id/negotiations", requireVerifiedEmail, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = inviteCreatorSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Data undangan kreator tidak valid." });
     return;
   }
 
+  let client: PoolClient | undefined;
   try {
     if (await isKillSwitchEnabled()) {
       res.status(503).json({ error: KILL_SWITCH_ERROR });
@@ -391,20 +447,24 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
     );
     const brief = parsed.data.brief?.trim() || null;
 
-    const existing = await pool.query(
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const existing = await client.query(
       `SELECT id FROM negotiations
        WHERE campaign_id = $1 AND LOWER(creator_handle) = LOWER($2)
        LIMIT 1`,
       [check.row.id, handle]
     );
     if (existing.rowCount && existing.rowCount > 0) {
+      await client.query("ROLLBACK");
       res.status(409).json({
         error: `Kreator ${handle} sudah diundang ke kampanye ini.`,
       });
       return;
     }
 
-    await pool.query(
+    await client.query(
       `INSERT INTO negotiations (id, campaign_id, creator_handle, token, status, public_avg_engagement, creator_asked_amount, current_offer_amount, deliverables, brief)
        VALUES ($1, $2, $3, $4, 'INVITED', $5, $6, $7, $8::jsonb, $9)`,
       [
@@ -429,7 +489,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
     }
     const briefSuffix = briefParts.length > 0 ? ` ${briefParts.join(" ")}` : "";
 
-    await pool.query(
+    await client.query(
       `INSERT INTO negotiation_messages (id, negotiation_id, sender, body, offer_amount)
        VALUES ($1, $2, 'ai', $3, $4)`,
       [
@@ -439,6 +499,8 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
         initialOffer,
       ]
     );
+
+    await client.query("COMMIT");
 
     const frontendUrl = getPrimaryFrontendUrl();
     res.status(201).json({
@@ -454,6 +516,7 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       brief,
     });
   } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
     const pgErr = err as { code?: string };
     if (pgErr.code === "23505") {
       res.status(409).json({
@@ -463,6 +526,8 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
     }
     console.error("POST /api/campaigns/:id/negotiations error:", err);
     res.status(500).json({ error: "Gagal mengundang kreator." });
+  } finally {
+    client?.release();
   }
 });
 
@@ -557,6 +622,17 @@ router.patch("/:id/agent-brain", async (req: AuthenticatedRequest, res: Response
     }
 
     const d = parsed.data;
+    const nextCeiling =
+      d.secretCeiling !== undefined ? Math.round(d.secretCeiling) : Number(check.row.secret_ceiling);
+    const totalBudget = Number(check.row.total_budget);
+
+    if (nextCeiling > totalBudget) {
+      res.status(400).json({
+        error: "Batas rahasia per kreator tidak boleh melebihi total anggaran kampanye.",
+      });
+      return;
+    }
+
     const result = await pool.query(
       `UPDATE campaigns
        SET secret_ceiling = COALESCE($1, secret_ceiling),

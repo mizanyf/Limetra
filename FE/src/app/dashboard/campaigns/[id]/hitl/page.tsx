@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
 type QueueFilter = "PENDING_APPROVAL" | "ESCALATED" | "AGREED";
-type QueueAction = "approve" | "revision" | "takeover";
+type QueueAction = "approve" | "revision" | "reject" | "takeover" | "resumeAi";
 
 export default function BrandHitlQueuePage() {
   const {
@@ -17,13 +17,16 @@ export default function BrandHitlQueuePage() {
     targetMaxCpeIdr,
     approveHitlDeal,
     requestHitlRevision,
+    rejectHitlDeal,
     takeoverHitlSession,
+    resumeAiSession,
   } = useBrandPortal();
   const cpeThreshold = targetMaxCpeIdr > 0 ? targetMaxCpeIdr : 500;
 
   const [filter, setFilter] = useState<QueueFilter>("PENDING_APPROVAL");
   const [selectedId, setSelectedId] = useState<string>(hitlQueue[0]?.id ?? "");
   const [actionError, setActionError] = useState<string>("");
+  const [reasonInput, setReasonInput] = useState<string>("");
   const [pendingAction, setPendingAction] = useState<QueueAction | null>(null);
   const [confirmAction, setConfirmAction] = useState<QueueAction | null>(null);
 
@@ -49,20 +52,22 @@ export default function BrandHitlQueuePage() {
     filteredItems[0] ??
     null;
 
-  const actionHandlers: Record<
-    QueueAction,
-    (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
-  > = {
-    approve: approveHitlDeal,
-    revision: requestHitlRevision,
-    takeover: takeoverHitlSession,
-  };
+  const canDecide =
+    activeItem?.status === "PENDING_APPROVAL" ||
+    activeItem?.status === "ESCALATED";
 
   function openConfirmAction(action: QueueAction) {
-    if (!activeItem || activeItem.status !== "PENDING_APPROVAL" || pendingAction) {
+    if (!activeItem || pendingAction) return;
+    if (action === "takeover" && activeItem.status !== "PENDING_APPROVAL") return;
+    if (action === "resumeAi" && activeItem.status !== "ESCALATED") return;
+    if (
+      (action === "approve" || action === "revision" || action === "reject") &&
+      !canDecide
+    ) {
       return;
     }
     setActionError("");
+    setReasonInput("");
     setConfirmAction(action);
   }
 
@@ -70,6 +75,7 @@ export default function BrandHitlQueuePage() {
     if (pendingAction) return;
     setConfirmAction(null);
     setActionError("");
+    setReasonInput("");
   }
 
   async function handleConfirmAction() {
@@ -77,15 +83,32 @@ export default function BrandHitlQueuePage() {
       return;
     }
     const action = confirmAction;
+    if (
+      (action === "revision" || action === "reject") &&
+      !reasonInput.trim()
+    ) {
+      setActionError("Mohon tulis alasan terlebih dahulu agar kreator mendapat kejelasan.");
+      return;
+    }
     setActionError("");
     setPendingAction(action);
-    const result = await actionHandlers[action](activeItem.id);
+    const result =
+      action === "approve"
+        ? await approveHitlDeal(activeItem.id)
+        : action === "revision"
+          ? await requestHitlRevision(activeItem.id, reasonInput.trim())
+          : action === "reject"
+            ? await rejectHitlDeal(activeItem.id, reasonInput.trim())
+            : action === "resumeAi"
+              ? await resumeAiSession(activeItem.id)
+              : await takeoverHitlSession(activeItem.id);
     setPendingAction(null);
     if (!result.ok) {
       setActionError(result.error);
       return;
     }
     setConfirmAction(null);
+    setReasonInput("");
   }
 
   const selectedConfirm =
@@ -96,23 +119,37 @@ export default function BrandHitlQueuePage() {
               ? "Setujui Deal & Terbitkan Kontrak?"
               : confirmAction === "revision"
                 ? "Minta Revisi Penawaran?"
-                : "Ambil Alih Chat?",
+                : confirmAction === "reject"
+                  ? "Tolak Penawaran Permanen?"
+                  : confirmAction === "resumeAi"
+                    ? "Kembalikan Negosiasi ke AI?"
+                    : "Ambil Alih Chat?",
           description:
             confirmAction === "approve"
               ? `Anda akan menyetujui kesepakatan dengan ${activeItem.sessionName} pada nilai ${formatIdr(activeItem.finalOfferIdr)} dan menerbitkan kontrak PDF final. Status negosiasi akan berubah menjadi AGREED.`
               : confirmAction === "revision"
-                ? `Negosiasi dengan ${activeItem.sessionName} akan dikembalikan ke status NEGOTIATING agar penawaran dapat dinegosiasikan ulang.`
-                : `Balasan otomatis AI akan dijeda dan Anda akan mengambil kendali manual atas percakapan dengan ${activeItem.sessionName}.`,
+                ? `Negosiasi dengan ${activeItem.sessionName} akan dibuka kembali ke status NEGOTIATING dan alasan revisi Anda akan ditampilkan di chat kreator.`
+                : confirmAction === "reject"
+                  ? `Negosiasi dengan ${activeItem.sessionName} akan ditutup permanen sebagai DITOLAK dan alasan Anda akan dikirim ke chat kreator.`
+                  : confirmAction === "resumeAi"
+                    ? `Kendali manual dijeda dan AI Negosiator akan melanjutkan negosiasi otomatis dengan ${activeItem.sessionName}.`
+                    : `Balasan otomatis AI akan dijeda dan Anda akan mengambil kendali manual atas percakapan dengan ${activeItem.sessionName}.`,
           confirmLabel:
             confirmAction === "approve"
               ? "Ya, Setujui & Terbitkan"
               : confirmAction === "revision"
                 ? "Ya, Minta Revisi"
-                : "Ya, Ambil Alih",
+                : confirmAction === "reject"
+                  ? "Ya, Tolak Permanen"
+                  : confirmAction === "resumeAi"
+                    ? "Ya, Kembalikan ke AI"
+                    : "Ya, Ambil Alih",
           tone:
-            confirmAction === "approve"
+            confirmAction === "approve" || confirmAction === "resumeAi"
               ? ("primary" as const)
-              : ("warning" as const),
+              : confirmAction === "reject"
+                ? ("danger" as const)
+                : ("warning" as const),
         }
       : null;
 
@@ -123,8 +160,10 @@ export default function BrandHitlQueuePage() {
           Antrean Persetujuan
         </h1>
         <p className="text-[13px] text-[#526075] mt-0.5">
-          AI tidak bisa menyetujui kesepakatan secara otomatis. Periksa setiap
-          hasil negosiasi sebelum kontrak PDF diterbitkan.
+          AI tidak bisa menyetujui kesepakatan secara otomatis. Tab{" "}
+          <strong className="text-[#111827]">Menunggu</strong> berisi penawaran siap diputuskan,{" "}
+          <strong className="text-[#111827]">Eskalasi</strong> untuk sesi yang diambil alih manual, dan{" "}
+          <strong className="text-[#111827]">Disetujui</strong> untuk kontrak final.
         </p>
       </div>
 
@@ -347,24 +386,42 @@ export default function BrandHitlQueuePage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <button
-                  type="button"
-                  disabled={
-                    activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
-                  }
-                  onClick={() => openConfirmAction("takeover")}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
-                >
-                  <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Ambil Alih Chat</span>
-                </button>
-
-                <div className="flex flex-wrap items-center gap-2.5">
+                {activeItem.status === "ESCALATED" ? (
+                  <button
+                    type="button"
+                    disabled={pendingAction !== null}
+                    onClick={() => openConfirmAction("resumeAi")}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-[12.5px] font-semibold text-[#6D28D9] hover:bg-[#EDE9FE] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Kembalikan ke AI</span>
+                  </button>
+                ) : (
                   <button
                     type="button"
                     disabled={
                       activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
                     }
+                    onClick={() => openConfirmAction("takeover")}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] px-3 text-[12.5px] font-semibold text-[#475569] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <UserCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Ambil Alih Chat</span>
+                  </button>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!canDecide || pendingAction !== null}
+                    onClick={() => openConfirmAction("reject")}
+                    className="min-h-[40px] rounded-[10px] border border-[#FECDD3] bg-white px-3.5 text-[12.5px] font-semibold text-[#BE123C] hover:bg-[#FFF1F2] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Tolak Permanen
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canDecide || pendingAction !== null}
                     onClick={() => openConfirmAction("revision")}
                     className="min-h-[40px] rounded-[10px] border border-[#CBD5E1] bg-white px-4 text-[12.5px] font-semibold text-[#374151] hover:bg-[#F8FAFC] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                   >
@@ -372,15 +429,13 @@ export default function BrandHitlQueuePage() {
                   </button>
                   <button
                     type="button"
-                    disabled={
-                      activeItem.status !== "PENDING_APPROVAL" || pendingAction !== null
-                    }
+                    disabled={!canDecide || pendingAction !== null}
                     onClick={() => openConfirmAction("approve")}
                     className="min-h-[40px] rounded-[10px] bg-[#6D28D9] px-4 text-[12.5px] font-semibold text-white hover:bg-[#5B21B6] disabled:bg-[#CBD5E1] disabled:text-[#475569] disabled:cursor-not-allowed transition-colors"
                   >
                     {activeItem.status === "AGREED"
                       ? "Sudah Disetujui"
-                      : activeItem.status === "PENDING_APPROVAL"
+                      : canDecide
                         ? "Setujui Deal & Terbitkan Kontrak"
                         : "Tidak Tersedia untuk Status Ini"}
                   </button>
@@ -403,7 +458,33 @@ export default function BrandHitlQueuePage() {
           error={actionError}
           onConfirm={handleConfirmAction}
           onClose={closeConfirmAction}
-        />
+        >
+          {confirmAction === "revision" || confirmAction === "reject" ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="hitl-reason-input"
+                className="block text-xs font-semibold text-[#334155]"
+              >
+                {confirmAction === "revision"
+                  ? "Catatan Revisi untuk Kreator"
+                  : "Alasan Penolakan untuk Kreator"}
+              </label>
+              <textarea
+                id="hitl-reason-input"
+                rows={3}
+                value={reasonInput}
+                onChange={(e) => setReasonInput(e.target.value)}
+                placeholder={
+                  confirmAction === "revision"
+                    ? "Contoh: Mohon sesuaikan rate menjadi Rp10.000.000 atau tambahkan 1 Story."
+                    : "Contoh: Anggaran kampanye sudah melebihi batas maksimal."
+                }
+                disabled={pendingAction !== null}
+                className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30 focus:border-[#6D28D9]"
+              />
+            </div>
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </div>
   );

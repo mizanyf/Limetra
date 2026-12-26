@@ -65,6 +65,13 @@ export default function AdminKillSwitchPage() {
         </p>
       </div>
 
+      <div
+        role="note"
+        className="rounded-[12px] border border-amber-200 bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900"
+      >
+        Catatan: Toggle Global Kill-Switch tersimpan langsung ke server, sedangkan daftar jeda per kampanye &amp; riwayat aktivasi di bawah masih berupa data simulasi lokal.
+      </div>
+
       <section
         aria-label="Status Engine Global"
         className={`rounded-[14px] border px-5 py-4 flex flex-wrap items-center justify-between gap-4 ${

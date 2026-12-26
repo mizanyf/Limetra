@@ -2,7 +2,12 @@ import type { PoolClient } from "pg";
 import { Response, Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
-import { AuthenticatedRequest, requireAuth, requireRole } from "../middleware/auth";
+import {
+  AuthenticatedRequest,
+  requireAuth,
+  requireRole,
+  requireVerifiedEmail,
+} from "../middleware/auth";
 import {
   buildContractPdfBuffer,
   buildNegotiationPdfLines,
@@ -164,7 +169,7 @@ router.post("/:negId/messages", async (req: AuthenticatedRequest, res: Response)
   }
 });
 
-router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:negId/approve", requireVerifiedEmail, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = approveSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     res.status(400).json({ error: "Catatan persetujuan tidak valid." });
@@ -183,11 +188,31 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
       return;
     }
 
-    // Strict 7-State FSM: only PENDING_APPROVAL may transition manually to AGREED
-    if (check.row.status !== "PENDING_APPROVAL") {
+    if (!["PENDING_APPROVAL", "ESCALATED"].includes(check.row.status)) {
       await client.query("ROLLBACK");
       res.status(409).json({
-        error: `Hanya negosiasi berstatus PENDING_APPROVAL yang dapat disetujui (status saat ini: ${check.row.status}).`,
+        error: `Hanya negosiasi berstatus PENDING_APPROVAL atau ESCALATED yang dapat disetujui (status saat ini: ${check.row.status}).`,
+      });
+      return;
+    }
+
+    const campRes = await client.query(
+      `SELECT total_budget FROM campaigns WHERE id = $1 FOR UPDATE`,
+      [check.row.campaign_id]
+    );
+    const totalBudget = Number(campRes.rows[0]?.total_budget || 0);
+    const committedRes = await client.query(
+      `SELECT COALESCE(SUM(current_offer_amount), 0) AS committed
+       FROM negotiations
+       WHERE campaign_id = $1 AND status = 'AGREED' AND id <> $2`,
+      [check.row.campaign_id, check.row.id]
+    );
+    const committed = Number(committedRes.rows[0]?.committed || 0);
+    const offerAmount = Number(check.row.current_offer_amount || 0);
+    if (totalBudget > 0 && committed + offerAmount > totalBudget) {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Total dana disetujui (${formatIdr(committed + offerAmount)}) melebihi total anggaran kampanye (${formatIdr(totalBudget)}).`,
       });
       return;
     }
@@ -200,7 +225,7 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
            updated_at = NOW()
        WHERE id = $2 AND status = $3
        RETURNING id, status, approved_at`,
-      [parsed.data.note || null, check.row.id, "PENDING_APPROVAL"]
+      [parsed.data.note || null, check.row.id, check.row.status]
     );
     if (updated.rowCount === 0) {
       await client.query("ROLLBACK");
@@ -275,7 +300,7 @@ router.post("/:negId/approve", async (req: AuthenticatedRequest, res: Response) 
   }
 });
 
-router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:negId/reject", requireVerifiedEmail, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = rejectSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Alasan penolakan tidak valid." });
@@ -294,10 +319,10 @@ router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) =
       return;
     }
 
-    if (check.row.status !== "PENDING_APPROVAL") {
+    if (!["PENDING_APPROVAL", "ESCALATED"].includes(check.row.status)) {
       await client.query("ROLLBACK");
       res.status(409).json({
-        error: `Hanya negosiasi berstatus PENDING_APPROVAL yang dapat direvisi atau ditolak (status saat ini: ${check.row.status}).`,
+        error: `Hanya negosiasi berstatus PENDING_APPROVAL atau ESCALATED yang dapat direvisi atau ditolak (status saat ini: ${check.row.status}).`,
       });
       return;
     }
@@ -310,13 +335,20 @@ router.post("/:negId/reject", async (req: AuthenticatedRequest, res: Response) =
            updated_at = NOW()
        WHERE id = $3 AND status = $4
        RETURNING id, status`,
-      [nextStatus, parsed.data.reason, check.row.id, "PENDING_APPROVAL"]
+      [nextStatus, parsed.data.reason, check.row.id, check.row.status]
     );
     if (updated.rowCount === 0) {
       await client.query("ROLLBACK");
       res.status(409).json({ error: "Status negosiasi sudah berubah. Muat ulang halaman." });
       return;
     }
+
+    const reasonPrefix = parsed.data.reopen ? "[Permintaan Revisi]" : "[Penawaran Ditolak]";
+    await client.query(
+      `INSERT INTO negotiation_messages (id, negotiation_id, sender, body)
+       VALUES ($1, $2, 'brand', $3)`,
+      [makeId("msg"), check.row.id, `${reasonPrefix} ${parsed.data.reason}`]
+    );
 
     await client.query(
       `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
@@ -440,6 +472,67 @@ router.post("/:negId/escalate", async (req: AuthenticatedRequest, res: Response)
     await client?.query("ROLLBACK").catch(() => {});
     console.error("POST /api/negotiations/:negId/escalate error:", err);
     res.status(500).json({ error: "Gagal mengeskalasi negosiasi." });
+  } finally {
+    client?.release();
+  }
+});
+
+router.post("/:negId/resume-ai", async (req: AuthenticatedRequest, res: Response) => {
+  let client: PoolClient | undefined;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const check = await getOwnedNegotiationForUpdate(client, String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      await client.query("ROLLBACK");
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    if (check.row.status !== "ESCALATED") {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Hanya negosiasi berstatus ESCALATED yang dapat dikembalikan ke AI (status saat ini: ${check.row.status}).`,
+      });
+      return;
+    }
+
+    const updated = await client.query(
+      `UPDATE negotiations
+       SET status = 'NEGOTIATING',
+           updated_at = NOW()
+       WHERE id = $1 AND status = 'ESCALATED'
+       RETURNING id, status`,
+      [check.row.id]
+    );
+    if (updated.rowCount === 0) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "Status negosiasi sudah berubah. Muat ulang halaman." });
+      return;
+    }
+
+    await client.query(
+      `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+       VALUES ($1, $2, $3, 'MANUAL_RESUME_AI', 'INFO', $4, 'TRANSITION_TO_NEGOTIATING', $5)`,
+      [
+        makeId("log"),
+        check.row.campaign_id,
+        check.row.id,
+        check.row.creator_handle,
+        `Negosiasi dikembalikan ke AI oleh ${req.user!.fullName}.`,
+      ]
+    );
+
+    await client.query("COMMIT");
+    res.status(200).json({
+      negotiationId: updated.rows[0].id,
+      status: updated.rows[0].status,
+    });
+  } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
+    console.error("POST /api/negotiations/:negId/resume-ai error:", err);
+    res.status(500).json({ error: "Gagal mengembalikan negosiasi ke AI." });
   } finally {
     client?.release();
   }

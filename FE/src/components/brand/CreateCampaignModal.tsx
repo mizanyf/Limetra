@@ -98,6 +98,10 @@ export function CreateCampaignModal({
       setError("Semua angka anggaran dan target CPE harus lebih dari 0.");
       return;
     }
+    if (ceiling > total) {
+      setError("Batas rahasia per kreator tidak boleh melebihi total anggaran.");
+      return;
+    }
 
     setSubmitting(true);
     const result = await (createCampaign ?? createViaApi)({
@@ -180,6 +184,7 @@ export function CreateCampaignModal({
                 type="number"
                 required
                 min={100000}
+                max={100000000000}
                 step={100000}
                 value={totalBudget}
                 onChange={(e) => setTotalBudget(e.target.value)}
@@ -195,11 +200,15 @@ export function CreateCampaignModal({
                 type="number"
                 required
                 min={10}
+                max={100000000000}
                 step={10}
                 value={targetCpe}
                 onChange={(e) => setTargetCpe(e.target.value)}
                 className="w-full h-10 rounded-[10px] border border-[#CBD5E1] px-3 text-[13.5px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
               />
+              <span className="block text-[11px] text-[#64748B]">
+                Target biaya per 1 interaksi (like, komentar, share) konten kreator.
+              </span>
             </label>
           </div>
 
@@ -211,6 +220,7 @@ export function CreateCampaignModal({
               type="number"
               required
               min={100000}
+              max={100000000000}
               step={50000}
               value={secretCeiling}
               onChange={(e) => setSecretCeiling(e.target.value)}

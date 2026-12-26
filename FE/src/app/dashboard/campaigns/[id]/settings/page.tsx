@@ -232,7 +232,11 @@ export default function BrandSettingsPage() {
   // --- Akun Saya ---
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
+  const [profileEmailVerified, setProfileEmailVerified] = useState<boolean | null>(null);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [totalBudgetInput, setTotalBudgetInput] = useState("");
+  const [usageRightsDaysInput, setUsageRightsDaysInput] = useState("");
+  const [deliverablesInput, setDeliverablesInput] = useState("");
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [profileFetchError, setProfileFetchError] = useState("");
@@ -269,6 +273,9 @@ export default function BrandSettingsPage() {
         if (data?.user) {
           setProfileName(data.user.fullName || "");
           setProfileEmail(data.user.email || "");
+          if (typeof data.user.emailVerified === "boolean") {
+            setProfileEmailVerified(data.user.emailVerified);
+          }
           if (typeof data.user.hasPassword === "boolean") {
             setHasPassword(data.user.hasPassword);
           }
@@ -338,6 +345,29 @@ export default function BrandSettingsPage() {
     };
   }, [campaignId, router, teamReloadKey]);
 
+  useEffect(() => {
+    let active = true;
+    if (!campaignId || campaignId === "new" || campaignId === "demo") return;
+    apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.campaign) return;
+        if (typeof data.campaign.totalBudget === "number") {
+          setTotalBudgetInput(String(data.campaign.totalBudget));
+        }
+        if (typeof data.campaign.usageRightsDays === "number") {
+          setUsageRightsDaysInput(String(data.campaign.usageRightsDays));
+        }
+        if (Array.isArray(data.campaign.deliverables)) {
+          setDeliverablesInput(data.campaign.deliverables.join(", "));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [campaignId]);
+
   async function handleSave() {
     if (saving) return;
     setSaving(true);
@@ -345,7 +375,20 @@ export default function BrandSettingsPage() {
     setSaved(false);
 
     try {
-      const res = await apiFetch(
+      const parsedBudget = Number(totalBudgetInput);
+      const parsedRights = Number(usageRightsDaysInput);
+      const parsedDeliverables = deliverablesInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (totalBudgetInput.trim() !== "" && (!Number.isFinite(parsedBudget) || parsedBudget <= 0)) {
+        setSaveError("Total anggaran kampanye harus lebih dari 0.");
+        setSaving(false);
+        return;
+      }
+
+      const settingsPromise = apiFetch(
         `/api/campaigns/${encodeURIComponent(campaignId)}/settings`,
         {
           method: "PATCH",
@@ -360,20 +403,37 @@ export default function BrandSettingsPage() {
         }
       );
 
-      if (res.status === 401) {
+      const corePayload: Record<string, unknown> = {};
+      if (campaignName.trim().length >= 3) corePayload.title = campaignName.trim();
+      if (Number.isFinite(parsedBudget) && parsedBudget > 0) corePayload.totalBudget = parsedBudget;
+      if (Number.isFinite(parsedRights) && parsedRights >= 0) corePayload.usageRightsDays = Math.round(parsedRights);
+      if (parsedDeliverables.length > 0) corePayload.deliverables = parsedDeliverables;
+
+      const corePromise =
+        Object.keys(corePayload).length > 0
+          ? apiFetch(`/api/campaigns/${encodeURIComponent(campaignId)}`, {
+              method: "PATCH",
+              body: JSON.stringify(corePayload),
+            })
+          : Promise.resolve(null);
+
+      const [res, coreRes] = await Promise.all([settingsPromise, corePromise]);
+
+      if (res.status === 401 || coreRes?.status === 401) {
         handleUnauthorized(router);
         setSaveError("Sesi Anda telah berakhir. Silakan masuk kembali.");
         return;
       }
 
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
+      const coreData = coreRes ? await coreRes.json().catch(() => ({})) : null;
+      if (res.ok && (!coreRes || coreRes.ok)) {
         setSaved(true);
         // Refetch campaign data so sidebar dropdown & current campaign state stay in sync
         refreshCampaign();
         setTimeout(() => setSaved(false), 3000);
       } else {
-        setSaveError(data.error || "Gagal menyimpan pengaturan.");
+        setSaveError(data.error || coreData?.error || "Gagal menyimpan pengaturan.");
       }
     } catch {
       setSaveError("Tidak dapat terhubung ke server.");
@@ -496,7 +556,7 @@ export default function BrandSettingsPage() {
                   Akun Saya
                 </h2>
                 <p className="text-[12px] text-[#526075] mt-0.5">
-                  Perbarui nama lengkap dan lihat email akun Anda.
+                  Perbarui nama lengkap dan lihat status verifikasi email. Pengaturan ini berlaku untuk seluruh akun Anda (global), bukan hanya kampanye ini.
                 </p>
               </div>
 
@@ -516,9 +576,22 @@ export default function BrandSettingsPage() {
                   />
                 </label>
                 <label className="block space-y-1.5 sm:col-span-2">
-                  <span className="text-[12px] font-medium text-[#475569]">
-                    Email
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#475569]">
+                      Email
+                    </span>
+                    {profileEmailVerified !== null ? (
+                      <span
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          profileEmailVerified
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {profileEmailVerified ? "Terverifikasi" : "Belum Terverifikasi"}
+                      </span>
+                    ) : null}
+                  </div>
                   <input
                     type="email"
                     value={profileEmail}
@@ -680,6 +753,49 @@ export default function BrandSettingsPage() {
                   className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none"
                 />
               </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-[12px] font-medium text-[#475569]">
+                  Total Anggaran Kampanye (Rp)
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  step={100000}
+                  value={totalBudgetInput}
+                  onChange={(e) => setTotalBudgetInput(e.target.value)}
+                  placeholder="Contoh: 50000000"
+                  className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-[12px] font-medium text-[#475569]">
+                  Masa Hak Pakai Konten (Hari)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={usageRightsDaysInput}
+                  onChange={(e) => setUsageRightsDaysInput(e.target.value)}
+                  placeholder="30"
+                  className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] tabular-nums focus:border-[#6D28D9] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-[12px] font-medium text-[#475569]">
+                  Deliverables (pisahkan dengan koma)
+                </span>
+                <input
+                  type="text"
+                  value={deliverablesInput}
+                  onChange={(e) => setDeliverablesInput(e.target.value)}
+                  placeholder="Contoh: 1 Reels, 2 Story"
+                  className="w-full h-10 rounded-[10px] border border-[#CBD5E1] bg-white px-3.5 text-[13px] text-[#111827] focus:border-[#6D28D9] focus:outline-none"
+                />
+              </label>
             </div>
           </section>
 
@@ -709,7 +825,7 @@ export default function BrandSettingsPage() {
                 {
                   id: "auto-pdf",
                   title: "Siapkan Draf Sertifikat Audit Otomatis",
-                  desc: "Susun pratinjau Kontrak PDF segera setelah status mencapai Menunggu Persetujuan.",
+                  desc: "Tandai preferensi penyiapan draf kontrak otomatis saat status mencapai Menunggu Persetujuan (PDF kontrak final dapat diunduh setelah deal disetujui).",
                   checked: autoPdfDraft,
                   toggle: () => setAutoPdfDraft((v) => !v),
                 },
@@ -804,11 +920,10 @@ export default function BrandSettingsPage() {
         <aside className="lg:col-span-5 rounded-[14px] bg-white border border-[#EAECEF] p-6 space-y-4">
           <div className="pb-3 border-b border-[#F1F3F7]">
             <h2 className="text-[14px] font-semibold text-[#111827]">
-              Daftar Akses Tim Brand
+              Catatan Peran Tim Internal
             </h2>
             <p className="text-[12px] text-[#526075] mt-0.5">
-              Pembagian hak akses persetujuan kontrak dan akses batas anggaran
-              internal.
+              Catat pembagian peran dan tanggung jawab internal untuk kampanye ini (tidak mengirim undangan akun login eksternal).
             </p>
           </div>
 

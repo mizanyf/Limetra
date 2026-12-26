@@ -46,7 +46,14 @@ function isTakeoverAllowed(status: ContractStatus): boolean {
 
 export default function BrandTakeoverPage() {
   const router = useRouter();
-  const { searchQuery, sessions, takeoverSessionById } = useBrandPortal();
+  const {
+    searchQuery,
+    sessions,
+    takeoverSessionById,
+    approveHitlDeal,
+    rejectHitlDeal,
+    resumeAiSession,
+  } = useBrandPortal();
   const [selectedId, setSelectedId] = useState<string>("");
   const [messages, setMessages] = useState<TakeoverMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -58,6 +65,12 @@ export default function BrandTakeoverPage() {
   const [takeoverPending, setTakeoverPending] = useState(false);
   const [takeoverError, setTakeoverError] = useState("");
   const [confirmTakeoverOpen, setConfirmTakeoverOpen] = useState(false);
+  const [sessionAction, setSessionAction] = useState<
+    "approve" | "reject" | "resumeAi" | null
+  >(null);
+  const [sessionActionPending, setSessionActionPending] = useState(false);
+  const [sessionActionError, setSessionActionError] = useState("");
+  const [rejectReason, setRejectReason] = useState("");
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const normalized = searchQuery.trim().toLowerCase();
@@ -140,8 +153,39 @@ export default function BrandTakeoverPage() {
     }
 
     loadMessages();
-    return () => controller.abort();
-  }, [activeSession?.id, messagesReloadKey, router]);
+
+    const isLiveSession =
+      activeSession?.status === "INVITED" ||
+      activeSession?.status === "NEGOTIATING" ||
+      activeSession?.status === "PENDING_APPROVAL" ||
+      activeSession?.status === "ESCALATED";
+
+    const pollTimer = isLiveSession
+      ? window.setInterval(async () => {
+          if (document.visibilityState !== "visible" || sending) return;
+          try {
+            const res = await apiFetch(
+              `/api/negotiations/${encodeURIComponent(sessionId!)}/messages`,
+              { signal }
+            );
+            if (signal.aborted || !res.ok) return;
+            const data = await res.json();
+            if (signal.aborted) return;
+            const list: ApiMessage[] = Array.isArray(data?.messages)
+              ? data.messages
+              : [];
+            setMessages(list.map(mapMessage));
+          } catch {
+            // Transient poll error
+          }
+        }, 7000)
+      : undefined;
+
+    return () => {
+      controller.abort();
+      if (pollTimer !== undefined) window.clearInterval(pollTimer);
+    };
+  }, [activeSession?.id, activeSession?.status, messagesReloadKey, router, sending]);
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -323,14 +367,42 @@ export default function BrandTakeoverPage() {
                 </div>
 
                 {activeManual ? (
-                  <span className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] border border-[#FDE68A] bg-[#FEF9EC] px-4 text-[12.5px] font-semibold text-[#B45309]">
-                    <UserCheck
-                      className="w-4 h-4"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <span>Diambil Alih Manual</span>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSessionActionError("");
+                        setSessionAction("resumeAi");
+                      }}
+                      disabled={sessionActionPending}
+                      className="min-h-[36px] rounded-[10px] border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-[12px] font-semibold text-[#6D28D9] hover:bg-[#EDE9FE] transition-colors disabled:opacity-45"
+                    >
+                      Kembalikan ke AI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSessionActionError("");
+                        setRejectReason("");
+                        setSessionAction("reject");
+                      }}
+                      disabled={sessionActionPending}
+                      className="min-h-[36px] rounded-[10px] border border-[#FECDD3] bg-white px-3 text-[12px] font-semibold text-[#BE123C] hover:bg-[#FFF1F2] transition-colors disabled:opacity-45"
+                    >
+                      Tolak
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSessionActionError("");
+                        setSessionAction("approve");
+                      }}
+                      disabled={sessionActionPending}
+                      className="min-h-[36px] rounded-[10px] bg-[#6D28D9] px-3.5 text-[12px] font-semibold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-45"
+                    >
+                      Setujui Deal
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -501,6 +573,88 @@ export default function BrandTakeoverPage() {
           setTakeoverError("");
         }}
       />
+
+      <ConfirmDialog
+        open={sessionAction !== null && activeSession !== null}
+        title={
+          sessionAction === "approve"
+            ? "Setujui Deal & Terbitkan Kontrak?"
+            : sessionAction === "reject"
+              ? "Tolak Penawaran Permanen?"
+              : "Kembalikan Negosiasi ke AI?"
+        }
+        description={
+          sessionAction === "approve"
+            ? `Kesepakatan dengan ${activeSession?.sessionName ?? "kreator"} akan disetujui pada nilai ${formatIdr(activeSession?.publicFeeIdr ?? 0)}.`
+            : sessionAction === "reject"
+              ? `Sesi negosiasi dengan ${activeSession?.sessionName ?? "kreator"} akan ditutup permanen sebagai DITOLAK dan alasan Anda akan dikirim ke chat kreator.`
+              : `Kendali manual dijeda dan AI Negosiator akan melanjutkan percakapan dengan ${activeSession?.sessionName ?? "kreator"}.`
+        }
+        confirmLabel={
+          sessionAction === "approve"
+            ? "Ya, Setujui Deal"
+            : sessionAction === "reject"
+              ? "Ya, Tolak Permanen"
+              : "Ya, Kembalikan ke AI"
+        }
+        loadingLabel="Memproses..."
+        tone={
+          sessionAction === "reject"
+            ? "danger"
+            : "primary"
+        }
+        loading={sessionActionPending}
+        error={sessionActionError}
+        onConfirm={async () => {
+          if (!activeSession || !sessionAction || sessionActionPending) return;
+          if (sessionAction === "reject" && !rejectReason.trim()) {
+            setSessionActionError("Mohon tulis alasan penolakan untuk kreator.");
+            return;
+          }
+          setSessionActionError("");
+          setSessionActionPending(true);
+          const result =
+            sessionAction === "approve"
+              ? await approveHitlDeal(activeSession.id)
+              : sessionAction === "reject"
+                ? await rejectHitlDeal(activeSession.id, rejectReason.trim())
+                : await resumeAiSession(activeSession.id);
+          setSessionActionPending(false);
+          if (!result.ok) {
+            setSessionActionError(result.error);
+            return;
+          }
+          setSessionAction(null);
+          setRejectReason("");
+          setMessagesReloadKey((k) => k + 1);
+        }}
+        onClose={() => {
+          if (sessionActionPending) return;
+          setSessionAction(null);
+          setSessionActionError("");
+          setRejectReason("");
+        }}
+      >
+        {sessionAction === "reject" ? (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="takeover-reject-reason"
+              className="block text-xs font-semibold text-[#334155]"
+            >
+              Alasan Penolakan untuk Kreator
+            </label>
+            <textarea
+              id="takeover-reject-reason"
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Contoh: Anggaran tidak mencukupi untuk nominal yang diminta."
+              disabled={sessionActionPending}
+              className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30 focus:border-[#6D28D9]"
+            />
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

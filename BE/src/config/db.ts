@@ -21,12 +21,15 @@ export async function initDatabase(): Promise<void> {
       brand_name VARCHAR(160) NOT NULL,
       email VARCHAR(255) NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      auth_provider VARCHAR(32) NOT NULL DEFAULT 'local',
       role VARCHAR(32) NOT NULL DEFAULT 'brand',
       email_verified BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(32) NOT NULL DEFAULT 'local';
+    UPDATE users SET auth_provider = 'google' WHERE password_hash = '' AND auth_provider = 'local';
 
     CREATE TABLE IF NOT EXISTS system_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),

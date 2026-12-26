@@ -73,6 +73,7 @@ interface UserRow {
   brand_name: string;
   email: string;
   password_hash: string;
+  auth_provider?: string;
   role: string;
   email_verified: boolean;
   has_password?: boolean;
@@ -551,7 +552,7 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
     }
 
     const existing = await pool.query<UserRow>(
-      `SELECT id, full_name, brand_name, email, password_hash, role, created_at, email_verified
+      `SELECT id, full_name, brand_name, email, password_hash, auth_provider, role, created_at, email_verified
        FROM users WHERE email = $1`,
       [email]
     );
@@ -559,7 +560,7 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
     let user: UserRow;
     if (existing.rows.length > 0) {
       const existingUser = existing.rows[0];
-      if (existingUser.password_hash !== "") {
+      if (existingUser.auth_provider !== "google" && existingUser.password_hash !== "") {
         res.status(409).json({ error: "Email ini sudah terdaftar dengan kata sandi. Silakan masuk menggunakan kata sandi Anda." });
         return;
       }
@@ -567,9 +568,9 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
     } else {
       const brandName = name.length > 0 ? name : email.split("@")[0];
       const insertResult = await pool.query<Omit<UserRow, "password_hash">>(
-        `INSERT INTO users (full_name, brand_name, email, password_hash, role, email_verified)
-         VALUES ($1, $2, $3, $4, 'brand', TRUE)
-         RETURNING id, full_name, brand_name, email, role, created_at, email_verified`,
+        `INSERT INTO users (full_name, brand_name, email, password_hash, auth_provider, role, email_verified)
+         VALUES ($1, $2, $3, $4, 'google', 'brand', TRUE)
+         RETURNING id, full_name, brand_name, email, auth_provider, role, created_at, email_verified`,
         [name, brandName, email, ""]
       );
       user = { ...(insertResult.rows[0] as unknown as UserRow), password_hash: "" };
@@ -584,7 +585,7 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
     setAuthCookie(res, token, true);
     res.status(200).json({
       token,
-      user: serializeUser({ ...user, has_password: false }),
+      user: serializeUser({ ...user, has_password: user.password_hash !== "" }),
     });
   } catch (err) {
     console.error("Google auth error:", err);

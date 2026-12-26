@@ -257,6 +257,42 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
   }, [token]);
 
   useEffect(() => {
+    const isActiveStatus =
+      status === "INVITED" ||
+      status === "NEGOTIATING" ||
+      status === "PENDING_APPROVAL" ||
+      status === "ESCALATED";
+    if (!isActiveStatus) return;
+
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || isReplying) return;
+      try {
+        const res = await apiFetch(
+          `/api/negotiate/${encodeURIComponent(token)}`
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as KreatorSessionResponse;
+        setSessionData(data);
+        setStatus(data.status as ContractStatus);
+        const offer = Number(data.dealCard?.currentOfferAmount ?? 0);
+        if (offer > 0) setCurrentOfferIdr(offer);
+        setMessages(
+          (data.messages || []).map((m: ApiNegotiationMessage) => ({
+            id: m.id,
+            sender: normalizeSender(m.sender),
+            timestamp: formatWibTime(m.createdAt),
+            text: m.body,
+          }))
+        );
+      } catch {
+        // Polling failure is transient; next tick will retry
+      }
+    }, 7000);
+
+    return () => window.clearInterval(timer);
+  }, [token, status, isReplying]);
+
+  useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
       return;
@@ -314,16 +350,24 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
       setFormError("Mohon tulis pesan terlebih dahulu.");
       return;
     }
-    const parsedAsked = Math.round(Number(askedAmountInput));
-    if (!Number.isFinite(parsedAsked) || parsedAsked <= 0) {
-      setFormError("Masukkan nominal penawaran Anda (lebih dari Rp0).");
+    const rawTrimmed = askedAmountInput.trim();
+    const rawParsed = rawTrimmed ? Math.round(Number(rawTrimmed)) : 0;
+    if (
+      status === "NEGOTIATING" &&
+      rawTrimmed !== "" &&
+      (!Number.isFinite(rawParsed) || rawParsed < 0)
+    ) {
+      setFormError("Nominal penawaran harus berupa angka yang valid.");
       return;
     }
-    if (status !== "NEGOTIATING" || isReplying) return;
+    if ((status !== "NEGOTIATING" && status !== "ESCALATED") || isReplying) {
+      return;
+    }
 
     setFormError("");
+    const optimisticId = `msg-kr-${Date.now()}`;
     const userMsg: KreatorChatMessage = {
-      id: `msg-kr-${Date.now()}`,
+      id: optimisticId,
       sender: "kreator",
       timestamp: getCurrentWibTime(),
       text: cleanText,
@@ -334,28 +378,42 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
     setIsReplying(true);
 
     try {
+      const parsedAsked =
+        Number.isFinite(rawParsed) && rawParsed > 0 ? rawParsed : 0;
       const res = await apiFetch(
         `/api/negotiate/${encodeURIComponent(token)}/counter`,
         {
           method: "POST",
-          body: JSON.stringify({ askedAmount: parsedAsked, message: cleanText }),
+          body: JSON.stringify({
+            askedAmount: parsedAsked,
+            message: cleanText,
+          }),
         }
       );
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        setDraftMessage(cleanText);
         setFormError(err.error || "Gagal mengirim pesan");
         setIsReplying(false);
         return;
       }
 
       const data = await res.json();
+      if (data.manualMode) {
+        setIsReplying(false);
+        return;
+      }
+
       const reply = data.reply;
       if (
         !reply ||
         typeof reply.id !== "string" ||
         typeof reply.body !== "string"
       ) {
+        setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+        setDraftMessage(cleanText);
         setFormError("Respons server tidak lengkap.");
         setIsReplying(false);
         return;
@@ -395,6 +453,8 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
       }
       setIsReplying(false);
     } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      setDraftMessage(cleanText);
       setFormError("Koneksi gagal");
       setIsReplying(false);
     }
@@ -981,35 +1041,48 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
             </div>
 
             {/* Footer Adaptif (Form Aktif vs Strip Read-Only Ringkas) */}
-            {status === "NEGOTIATING" ? (
+            {status === "NEGOTIATING" || status === "ESCALATED" ? (
               <form
                 onSubmit={handleFormSubmit}
                 className="shrink-0 px-4 sm:px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:py-4 border-t border-[#F1F3F7] bg-white space-y-2.5"
               >
+                {status === "ESCALATED" && (
+                  <p className="text-[11.5px] font-medium text-[#6D28D9] bg-[#F5F3FF] border border-[#EDE9FE] rounded-lg px-3 py-1.5">
+                    Sesi ditangani langsung oleh Brand Manager. Pesan Anda akan diteruskan ke tim brand.
+                  </p>
+                )}
                 {formError && (
                   <p role="alert" className="text-xs text-[#BE123C]">
                     {formError}
                   </p>
                 )}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
-                  <label
-                    htmlFor="kreator-asked-amount"
-                    className="text-[12px] font-medium text-[#526075] shrink-0"
-                  >
-                    Nominal Penawaran (Rp)
-                  </label>
-                  <input
-                    id="kreator-asked-amount"
-                    type="number"
-                    min={1}
-                    step={50000}
-                    value={askedAmountInput}
-                    onChange={(e) => setAskedAmountInput(e.target.value)}
-                    disabled={isReplying}
-                    placeholder="Contoh: 12000000"
-                    className="w-full sm:w-52 min-h-[42px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-base md:text-sm text-[#0F172A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30 focus:border-[#6D28D9] disabled:opacity-50"
-                  />
-                </div>
+                {status === "NEGOTIATING" && (
+                  <div className="space-y-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
+                      <label
+                        htmlFor="kreator-asked-amount"
+                        className="text-[12px] font-medium text-[#526075] shrink-0"
+                      >
+                        Nominal Penawaran (Rp)
+                      </label>
+                      <input
+                        id="kreator-asked-amount"
+                        type="number"
+                        min={0}
+                        max={100000000000}
+                        step={50000}
+                        value={askedAmountInput}
+                        onChange={(e) => setAskedAmountInput(e.target.value)}
+                        disabled={isReplying}
+                        placeholder="Kosongkan jika hanya bertanya"
+                        className="w-full sm:w-52 min-h-[42px] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-base md:text-sm text-[#0F172A] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30 focus:border-[#6D28D9] disabled:opacity-50"
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#64748B]">
+                      Kosongkan atau biarkan nominal sama untuk tanya jawab brief/jadwal tanpa memakan ronde negosiasi.
+                    </p>
+                  </div>
+                )}
                 <div className="flex items-end gap-2">
                   <textarea
                     value={draftMessage}
@@ -1074,9 +1147,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
                 <p className="text-[12.5px] text-[#526075] leading-relaxed">
                   {status === "INVITED"
                     ? "Klik tombol Mulai Negosiasi di atas untuk membuka ruang chat."
-                    : status === "ESCALATED"
-                      ? "Sesi ini sedang ditangani secara manual oleh tim brand."
-                      : "Sesi negosiasi ini telah ditutup."}
+                    : "Sesi negosiasi ini telah ditutup."}
                 </p>
               </div>
             )}

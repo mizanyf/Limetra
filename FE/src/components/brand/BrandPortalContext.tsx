@@ -81,9 +81,11 @@ interface BrandPortalContextValue {
   campaignNotFound: boolean;
   isLoading: boolean;
   approveHitlDeal: (id: string) => Promise<HitlActionResult>;
-  requestHitlRevision: (id: string) => Promise<HitlActionResult>;
+  requestHitlRevision: (id: string, reason?: string) => Promise<HitlActionResult>;
+  rejectHitlDeal: (id: string, reason?: string) => Promise<HitlActionResult>;
   takeoverHitlSession: (id: string) => Promise<HitlActionResult>;
   takeoverSessionById: (sessionId: string) => Promise<HitlActionResult>;
+  resumeAiSession: (sessionId: string) => Promise<HitlActionResult>;
   secretCeilingIdr: number;
   setSecretCeilingIdr: (val: number) => void;
   targetMaxCpeIdr: number;
@@ -611,7 +613,7 @@ export function BrandPortalProvider({
 
   async function postNegotiationAction(
     id: string,
-    action: "approve" | "reject" | "escalate",
+    action: "approve" | "reject" | "escalate" | "resume-ai",
     body: Record<string, unknown>
   ): Promise<HitlActionResult> {
     try {
@@ -658,12 +660,17 @@ export function BrandPortalProvider({
         session.id === id ? { ...session, status: "AGREED" } : session
       )
     );
+    refreshCampaign();
     return { ok: true };
   }
 
-  async function requestHitlRevision(id: string): Promise<HitlActionResult> {
+  async function requestHitlRevision(
+    id: string,
+    reason?: string
+  ): Promise<HitlActionResult> {
+    const trimmedReason = reason?.trim() || "Perlu revisi penawaran.";
     const result = await postNegotiationAction(id, "reject", {
-      reason: "Perlu revisi penawaran.",
+      reason: trimmedReason,
       reopen: true,
     });
     if (!result.ok) return result;
@@ -678,6 +685,33 @@ export function BrandPortalProvider({
         session.id === id ? { ...session, status: "NEGOTIATING" } : session
       )
     );
+    refreshCampaign();
+    return { ok: true };
+  }
+
+  async function rejectHitlDeal(
+    id: string,
+    reason?: string
+  ): Promise<HitlActionResult> {
+    const trimmedReason =
+      reason?.trim() || "Penawaran ditolak permanen oleh tim brand.";
+    const result = await postNegotiationAction(id, "reject", {
+      reason: trimmedReason,
+      reopen: false,
+    });
+    if (!result.ok) return result;
+
+    setHitlQueue((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "REJECTED" } : item
+      )
+    );
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === id ? { ...session, status: "REJECTED" } : session
+      )
+    );
+    refreshCampaign();
     return { ok: true };
   }
 
@@ -695,6 +729,7 @@ export function BrandPortalProvider({
         session.id === id ? { ...session, status: "ESCALATED" } : session
       )
     );
+    refreshCampaign();
     return { ok: true };
   }
 
@@ -714,6 +749,27 @@ export function BrandPortalProvider({
         item.id === sessionId ? { ...item, status: "ESCALATED" } : item
       )
     );
+    refreshCampaign();
+    return { ok: true };
+  }
+
+  async function resumeAiSession(sessionId: string): Promise<HitlActionResult> {
+    const result = await postNegotiationAction(sessionId, "resume-ai", {});
+    if (!result.ok) return result;
+
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === sessionId
+          ? { ...s, status: "NEGOTIATING", tradeOff: "Dikembalikan ke AI Negosiator" }
+          : s
+      )
+    );
+    setHitlQueue((prev) =>
+      prev.map((item) =>
+        item.id === sessionId ? { ...item, status: "NEGOTIATING" } : item
+      )
+    );
+    refreshCampaign();
     return { ok: true };
   }
 
@@ -874,8 +930,10 @@ export function BrandPortalProvider({
         isLoading: canHydrateCampaign ? isLoading : false,
         approveHitlDeal,
         requestHitlRevision,
+        rejectHitlDeal,
         takeoverHitlSession,
         takeoverSessionById,
+        resumeAiSession,
         secretCeilingIdr,
         setSecretCeilingIdr,
         targetMaxCpeIdr,

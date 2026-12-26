@@ -98,3 +98,22 @@ export function requireRole(...roles: string[]) {
     next();
   };
 }
+
+export function requireVerifiedEmail(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!req.user) {
+    res.status(401).json({ error: "Belum login." });
+    return;
+  }
+  if (!req.user.emailVerified) {
+    res.status(403).json({
+      error:
+        "Verifikasi email Anda terlebih dahulu untuk melakukan tindakan ini. Cek kotak masuk atau kirim ulang tautan verifikasi di halaman akun.",
+    });
+    return;
+  }
+  next();
+}

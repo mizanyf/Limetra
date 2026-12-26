@@ -111,14 +111,14 @@ export default function BrandCampaignOverviewPage() {
       id: "kpi-creators",
       label: "Total Kreator",
       value: String(kpis.totalCreators),
-      sublabel: kpis.activeNegotiations > 0 ? `+${kpis.activeNegotiations} sesi aktif` : "Belum ada sesi",
+      sublabel: kpis.activeNegotiations > 0 ? `+${kpis.activeNegotiations} aktif (${periodLabel})` : `Periode: ${periodLabel}`,
       tone: "violet" as const,
     },
     {
       id: "kpi-hitl",
       label: "Menunggu Persetujuan",
       value: String(kpis.pendingHitl).padStart(2, "0"),
-      sublabel: kpis.pendingHitl > 0 ? "Perlu persetujuan manual" : "Tidak ada antrean",
+      sublabel: kpis.pendingHitl > 0 ? `Perlu persetujuan (${periodLabel})` : `Tidak ada antrean (${periodLabel})`,
       tone: kpis.pendingHitl > 0 ? "amber" as const : "slate" as const,
     },
     {
@@ -712,7 +712,7 @@ export default function BrandCampaignOverviewPage() {
                   htmlFor="invite-initial-ask-input"
                   className="block text-[12px] font-medium text-[#374151]"
                 >
-                  Penawaran Awal Kreator (Rp)
+                  Estimasi Rate Card Awal Kreator (Opsional)
                 </label>
                 <input
                   id="invite-initial-ask-input"
@@ -728,6 +728,9 @@ export default function BrandCampaignOverviewPage() {
                   placeholder="0"
                   className="w-full h-11 rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#111827] tabular-nums placeholder:text-[#64748B] focus:border-[#6D28D9] focus:outline-none disabled:opacity-60"
                 />
+                <p className="text-[11px] text-[#64748B]">
+                  Penawaran pembuka dari AI dihitung otomatis sesuai plafon kampanye.
+                </p>
               </div>
 
               <div className="space-y-1.5">
