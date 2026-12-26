@@ -149,6 +149,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
   const [profileName, setProfileName] = useState("Brand Manager");
   const [profileBrand, setProfileBrand] = useState("Pemilik Kampanye");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendStatus, setResendStatus] = useState<"" | "sent" | "error">("");
@@ -170,6 +171,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
           if (typeof data?.user?.brandName === "string" && data.user.brandName.trim()) {
             setProfileBrand(data.user.brandName.trim());
           }
+          setAvatarUrl(typeof data?.user?.avatarUrl === "string" ? data.user.avatarUrl : null);
         } else if (res.status === 401) {
           setEmailVerified(null);
         }
@@ -178,8 +180,13 @@ function BrandShellInner({ children }: { children: ReactNode }) {
       }
     }
     fetchMe();
+    const handleProfileUpdated = () => {
+      void fetchMe();
+    };
+    window.addEventListener("limetra-profile-updated", handleProfileUpdated);
     return () => {
       active = false;
+      window.removeEventListener("limetra-profile-updated", handleProfileUpdated);
     };
   }, []);
 
@@ -400,6 +407,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
         bannerSlot={verificationBanner}
         navGroups={navGroups}
         profileInitials={initials}
+        avatarUrl={avatarUrl}
         profileName={profileName}
         profileRole={profileBrand}
         roleLabel="Portal Brand"

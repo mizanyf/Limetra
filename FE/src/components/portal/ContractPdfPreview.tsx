@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import Image from "next/image";
-import { Check, Copy, Download, Lock, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, FileUp, Lock, RotateCcw, ShieldCheck } from "lucide-react";
 import {
   formatIdr,
   formatNumberId,
@@ -14,6 +14,7 @@ import { StatusPill } from "./StatusPill";
 interface ContractPdfPreviewProps {
   contract: ContractPreviewData;
   compact?: boolean;
+  onContractUpdated?: () => void;
 }
 
 function resolveFileName(header: string | null, fallback: string): string {
@@ -35,13 +36,84 @@ function resolveFileName(header: string | null, fallback: string): string {
 export function ContractPdfPreview({
   contract,
   compact = false,
+  onContractUpdated,
 }: ContractPdfPreviewProps) {
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadSuccess, setUploadSuccess] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAgreed = contract.status === "AGREED";
+  const isUploaded = contract.contractSource === "UPLOADED";
+
+  async function handleUploadCustomPdf(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || uploading) return;
+
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setUploadError("Berkas harus berformat PDF (.pdf).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError("Ukuran kontrak PDF maksimal 5 MB.");
+      return;
+    }
+
+    setUploadError("");
+    setUploadSuccess("");
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await apiFetch(
+        `/api/negotiations/${encodeURIComponent(contract.id)}/contract/upload`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUploadError(data.error || "Gagal mengunggah kontrak PDF kustom.");
+        return;
+      }
+      setUploadSuccess("Kontrak PDF kustom berhasil diunggah.");
+      onContractUpdated?.();
+    } catch {
+      setUploadError("Tidak dapat terhubung ke server.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleResetToAuto() {
+    if (!isUploaded || uploading) return;
+    setUploadError("");
+    setUploadSuccess("");
+    setUploading(true);
+    try {
+      const res = await apiFetch(
+        `/api/negotiations/${encodeURIComponent(contract.id)}/contract/upload`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUploadError(data.error || "Gagal mengembalikan kontrak ke otomatis.");
+        return;
+      }
+      setUploadSuccess("Dikembalikan ke kontrak otomatis Limetra.");
+      onContractUpdated?.();
+    } catch {
+      setUploadError("Tidak dapat terhubung ke server.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function handleDownload() {
     if (!isAgreed || downloading) return;
@@ -285,6 +357,64 @@ export function ContractPdfPreview({
               </p>
             )}
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold text-[#111827]">
+                Sumber Berkas Kontrak:{" "}
+                <span className={isUploaded ? "text-[#6D28D9]" : "text-[#047857]"}>
+                  {isUploaded
+                    ? `Kontrak Kustom (${contract.customContractFilename || "PDF Unggahan"})`
+                    : "Otomatis Limetra"}
+                </span>
+              </p>
+              <p className="text-[11px] text-[#526075] mt-0.5">
+                {isUploaded
+                  ? "Kreator dan Brand akan mengunduh berkas PDF kustom yang Anda unggah."
+                  : "Anda dapat mengganti dokumen ini dengan kontrak PDF resmi dari tim legal Brand."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf"
+                onChange={handleUploadCustomPdf}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#CBD5E1] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#111827] hover:bg-[#F1F5F9] disabled:opacity-50 transition-colors"
+              >
+                <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{uploading ? "Mengunggah..." : isUploaded ? "Ganti Kontrak PDF" : "Unggah Kontrak Sendiri"}</span>
+              </button>
+              {isUploaded ? (
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={handleResetToAuto}
+                  className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-50 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Pakai Otomatis</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {uploadError ? (
+            <p role="alert" className="text-[12px] font-medium text-[#BE123C]">
+              {uploadError}
+            </p>
+          ) : null}
+          {uploadSuccess ? (
+            <p className="text-[12px] font-medium text-[#047857]">
+              {uploadSuccess}
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#D1FAE5] bg-[#ECFDF5] px-4 py-3">
             <div className="flex items-start gap-2.5">

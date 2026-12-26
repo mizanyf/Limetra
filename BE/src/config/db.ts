@@ -29,6 +29,8 @@ export async function initDatabase(): Promise<void> {
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(32) NOT NULL DEFAULT 'local';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_key TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
     UPDATE users SET auth_provider = 'google' WHERE password_hash = '' AND auth_provider = 'local';
 
     CREATE TABLE IF NOT EXISTS system_settings (
@@ -97,6 +99,10 @@ export async function initDatabase(): Promise<void> {
 
     ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS deliverables JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS brief TEXT;
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS contract_source VARCHAR(16) NOT NULL DEFAULT 'AUTO';
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS custom_contract_key TEXT;
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS custom_contract_filename VARCHAR(255);
+    ALTER TABLE negotiations ADD COLUMN IF NOT EXISTS custom_contract_uploaded_at TIMESTAMPTZ;
     CREATE UNIQUE INDEX IF NOT EXISTS negotiations_campaign_creator_handle_lower_key
       ON negotiations (campaign_id, LOWER(creator_handle));
 

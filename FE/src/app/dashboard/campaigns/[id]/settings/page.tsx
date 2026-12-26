@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, Camera, Check, ShieldCheck, Trash2 } from "lucide-react";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 
-import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { API_BASE, apiFetch, handleUnauthorized } from "@/lib/api";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 
@@ -234,6 +234,11 @@ export default function BrandSettingsPage() {
   const [profileEmail, setProfileEmail] = useState("");
   const [profileEmailVerified, setProfileEmailVerified] = useState<boolean | null>(null);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarLoading, setAvatarLoading] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+  const [avatarSuccess, setAvatarSuccess] = useState("");
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [totalBudgetInput, setTotalBudgetInput] = useState("");
   const [usageRightsDaysInput, setUsageRightsDaysInput] = useState("");
   const [deliverablesInput, setDeliverablesInput] = useState("");
@@ -279,6 +284,7 @@ export default function BrandSettingsPage() {
           if (typeof data.user.hasPassword === "boolean") {
             setHasPassword(data.user.hasPassword);
           }
+          setAvatarUrl(typeof data.user.avatarUrl === "string" ? data.user.avatarUrl : null);
         }
       } catch {
         if (!active) return;
@@ -478,6 +484,77 @@ export default function BrandSettingsPage() {
     }
   }
 
+  async function handleAvatarChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || avatarLoading) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setAvatarError("Format foto harus JPG, PNG, atau WebP.");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setAvatarError("Ukuran foto maksimal 2 MB.");
+      return;
+    }
+
+    setAvatarError("");
+    setAvatarSuccess("");
+    setAvatarLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("avatar", file);
+      const res = await apiFetch("/api/auth/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAvatarError(data.error || "Gagal mengunggah foto profil.");
+        return;
+      }
+      setAvatarUrl(typeof data.avatarUrl === "string" ? data.avatarUrl : null);
+      setAvatarSuccess("Foto profil diperbarui.");
+      window.dispatchEvent(new Event("limetra-profile-updated"));
+      setTimeout(() => setAvatarSuccess(""), 3000);
+    } catch {
+      setAvatarError("Tidak dapat terhubung ke server.");
+    } finally {
+      setAvatarLoading(false);
+    }
+  }
+
+  async function handleAvatarRemove() {
+    if (!avatarUrl || avatarLoading) return;
+    setAvatarError("");
+    setAvatarSuccess("");
+    setAvatarLoading(true);
+    try {
+      const res = await apiFetch("/api/auth/avatar", { method: "DELETE" });
+      if (res.status === 401) {
+        handleUnauthorized(router);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAvatarError(data.error || "Gagal menghapus foto profil.");
+        return;
+      }
+      setAvatarUrl(null);
+      setAvatarSuccess("Foto profil dihapus.");
+      window.dispatchEvent(new Event("limetra-profile-updated"));
+      setTimeout(() => setAvatarSuccess(""), 3000);
+    } catch {
+      setAvatarError("Tidak dapat terhubung ke server.");
+    } finally {
+      setAvatarLoading(false);
+    }
+  }
+
   async function handleChangePassword() {
     if (pwdLoading) return;
     setPwdLoading(true);
@@ -558,6 +635,68 @@ export default function BrandSettingsPage() {
                 <p className="text-[12px] text-[#526075] mt-0.5">
                   Perbarui nama lengkap dan lihat status verifikasi email. Pengaturan ini berlaku untuk seluruh akun Anda (global), bukan hanya kampanye ini.
                 </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="w-14 h-14 rounded-full bg-[#261E40] text-[#DDD6FE] text-base font-semibold flex items-center justify-center overflow-hidden shrink-0 border border-[#E2E8F0]">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl.startsWith("http") ? avatarUrl : `${API_BASE}${avatarUrl}`}
+                      alt={profileName || "Foto Profil"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    (profileName || "BM")
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((p) => p[0]?.toUpperCase() || "")
+                      .join("") || "BM"
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAvatarChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={avatarLoading}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[10px] border border-[#CBD5E1] bg-white text-[12px] font-semibold text-[#111827] hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{avatarLoading ? "Memproses..." : avatarUrl ? "Ganti Foto" : "Unggah Foto"}</span>
+                    </button>
+                    {avatarUrl ? (
+                      <button
+                        type="button"
+                        disabled={avatarLoading}
+                        onClick={handleAvatarRemove}
+                        className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-[10px] border border-rose-200 bg-white text-[12px] font-semibold text-[#BE123C] hover:bg-rose-50 disabled:opacity-50 transition-colors"
+                      >
+                        Hapus Foto
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-[#64748B]">
+                    JPG, PNG, atau WebP • Maksimal 2 MB
+                  </p>
+                  {avatarError ? (
+                    <p role="alert" className="text-[11.5px] font-medium text-[#BE123C]">
+                      {avatarError}
+                    </p>
+                  ) : null}
+                  {avatarSuccess ? (
+                    <p className="text-[11.5px] font-medium text-[#047857]">
+                      {avatarSuccess}
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

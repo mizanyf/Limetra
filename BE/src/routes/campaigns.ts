@@ -682,7 +682,8 @@ router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) =>
     }
 
     const result = await pool.query(
-      `SELECT id, creator_handle, current_offer_amount, public_avg_engagement, trade_off_applied, approved_at
+      `SELECT id, creator_handle, current_offer_amount, public_avg_engagement, trade_off_applied, approved_at,
+              contract_source, custom_contract_filename, custom_contract_uploaded_at
        FROM negotiations
        WHERE campaign_id = $1 AND status = 'AGREED'
        ORDER BY approved_at DESC`,
@@ -697,6 +698,9 @@ router.get("/:id/contracts", async (req: AuthenticatedRequest, res: Response) =>
         publicAvgEngagement: Number(r.public_avg_engagement),
         tradeOffApplied: r.trade_off_applied,
         approvedAt: r.approved_at,
+        contractSource: r.contract_source === "UPLOADED" ? "UPLOADED" : "AUTO",
+        customContractFilename: r.custom_contract_filename ?? null,
+        customContractUploadedAt: r.custom_contract_uploaded_at ?? null,
         contractPdfUrl: `/api/negotiations/${r.id}/contract/pdf`,
       })),
     });

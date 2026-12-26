@@ -28,8 +28,9 @@ export async function apiFetch(
   init: RequestInit = {}
 ): Promise<Response> {
   const token = getStoredToken();
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...((init.headers as Record<string, string>) || {}),
   };
 

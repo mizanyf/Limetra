@@ -25,6 +25,8 @@ export interface ContractPreviewData {
   tradeOffSummary: string[];
   approvedAt?: string;
   contractPdfUrl: string;
+  contractSource?: "AUTO" | "UPLOADED";
+  customContractFilename?: string | null;
 }
 
 export { formatIdr, formatNumberId } from "@/lib/format";

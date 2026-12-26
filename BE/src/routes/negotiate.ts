@@ -13,6 +13,8 @@ import {
 } from "../guardrails/engine";
 import { isKillSwitchEnabled, KILL_SWITCH_ERROR } from "../services/killSwitch";
 import { escapeHtml, sendEmailViaResend } from "../services/email";
+import { storage } from "../services/storage";
+import { sanitizeDownloadFilename } from "../middleware/upload";
 import { createNotification } from "./notifications";
 import { makeId } from "../utils/id";
 
@@ -760,6 +762,7 @@ router.get("/:token/contract", async (req: Request, res: Response) => {
       `SELECT
          n.id, n.status, n.creator_handle, n.current_offer_amount,
          n.trade_off_applied, n.approved_at,
+         n.contract_source, n.custom_contract_key, n.custom_contract_filename,
          c.title AS campaign_title, CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables, c.usage_rights_days,
          c.platform_scope, c.publish_window,
          u.brand_name
@@ -783,6 +786,23 @@ router.get("/:token/contract", async (req: Request, res: Response) => {
       return;
     }
 
+    if (row.contract_source === "UPLOADED" && row.custom_contract_key) {
+      const customPdf = await storage.read(String(row.custom_contract_key));
+      if (!customPdf) {
+        res.status(404).json({ error: "Berkas kontrak kustom tidak ditemukan." });
+        return;
+      }
+      const filename = sanitizeDownloadFilename(
+        String(row.custom_contract_filename || ""),
+        `limetra-contract-${row.id}.pdf`
+      );
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(200).send(customPdf);
+      return;
+    }
+
     const pdf = await buildStructuredContractPdfBuffer({
       row: {
         id: row.id,
@@ -801,6 +821,7 @@ router.get("/:token/contract", async (req: Request, res: Response) => {
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.status(200).send(pdf);
   } catch (err) {
     console.error("GET /api/negotiate/:token/contract error:", err);

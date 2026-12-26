@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { apiFetch, handleUnauthorized } from "@/lib/api";
+import { API_BASE, apiFetch, handleUnauthorized } from "@/lib/api";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import {
   Bell,
@@ -41,6 +41,7 @@ interface WorkspaceShellProps {
   bannerSlot?: ReactNode;
   navGroups: SidebarNavGroup[];
   profileInitials: string;
+  avatarUrl?: string | null;
   profileName: string;
   profileRole: string;
   roleLabel: string; // Required for aria-labels
@@ -64,6 +65,7 @@ export function WorkspaceShell({
   bannerSlot,
   navGroups,
   profileInitials,
+  avatarUrl,
   profileName,
   profileRole,
   roleLabel,
@@ -83,6 +85,13 @@ export function WorkspaceShell({
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const resolvedAvatarSrc =
+    avatarUrl && avatarUrl !== failedAvatarUrl
+      ? avatarUrl.startsWith("http")
+        ? avatarUrl
+        : `${API_BASE}${avatarUrl}`
+      : null;
 
   useEscapeKey(mobileOpen || logoutOpen, () => {
     setMobileOpen(false);
@@ -289,8 +298,17 @@ export function WorkspaceShell({
               className="flex items-center gap-2.5 min-w-0"
               title={isIconOnly ? `${profileName} — ${profileRole}` : undefined}
             >
-              <div className="w-8 h-8 rounded-full bg-[#261E40] text-[#DDD6FE] text-[12px] font-semibold flex items-center justify-center shrink-0">
-                {profileInitials}
+              <div className="w-8 h-8 rounded-full bg-[#261E40] text-[#DDD6FE] text-[12px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                {resolvedAvatarSrc ? (
+                  <img
+                    src={resolvedAvatarSrc}
+                    alt={profileName}
+                    onError={() => setFailedAvatarUrl(avatarUrl ?? null)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  profileInitials
+                )}
               </div>
               {!isIconOnly ? (
                 <div className="min-w-0">

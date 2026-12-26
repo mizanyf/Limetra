@@ -4,6 +4,11 @@ import { Request, Response } from "express";
 import { escapeHtml, getPrimaryFrontendUrl } from "../services/email";
 import { errorHandler } from "../middleware/errorHandler";
 import { extractToken, requireRole, type AuthenticatedRequest } from "../middleware/auth";
+import {
+  detectImageBuffer,
+  isPdfBuffer,
+  sanitizeDownloadFilename,
+} from "../middleware/upload";
 import { makeId } from "../utils/id";
 
 describe("Security Helpers", () => {
@@ -114,5 +119,30 @@ describe("Auth & Error Middleware", () => {
     const r2 = mockRes();
     errorHandler(syntaxErr, {} as Request, r2.res, () => {});
     assert.equal(r2.state.status, 400);
+  });
+});
+
+describe("Upload Magic Bytes & Filename Validation", () => {
+  it("isPdfBuffer hanya meloloskan buffer dengan header %PDF-", () => {
+    assert.equal(isPdfBuffer(Buffer.from("%PDF-1.4\n...")), true);
+    assert.equal(isPdfBuffer(Buffer.from("<html><script>alert(1)</script></html>")), false);
+    assert.equal(isPdfBuffer(Buffer.from("%PD")), false);
+  });
+
+  it("detectImageBuffer mengenali JPEG/PNG/WebP dan menolak SVG", () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const webp = Buffer.from("RIFF1234WEBP");
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+    assert.deepEqual(detectImageBuffer(jpeg), { mime: "image/jpeg", ext: ".jpg" });
+    assert.deepEqual(detectImageBuffer(png), { mime: "image/png", ext: ".png" });
+    assert.deepEqual(detectImageBuffer(webp), { mime: "image/webp", ext: ".webp" });
+    assert.equal(detectImageBuffer(svg), null);
+  });
+
+  it("sanitizeDownloadFilename membersihkan karakter berbahaya dan memastikan ekstensi .pdf", () => {
+    assert.equal(sanitizeDownloadFilename("../rahasia:kontrak?.pdf"), ".._rahasia_kontrak_.pdf");
+    assert.equal(sanitizeDownloadFilename("Kontrak Legal"), "Kontrak Legal.pdf");
   });
 });

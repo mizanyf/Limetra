@@ -8,6 +8,12 @@ import { OAuth2Client } from "google-auth-library";
 import { pool } from "../config/db";
 import type { PoolClient } from "pg";
 import { sendEmailViaResend, getPrimaryFrontendUrl } from "../services/email";
+import { storage } from "../services/storage";
+import {
+  avatarImageUpload,
+  detectImageBuffer,
+  withSingleFileUpload,
+} from "../middleware/upload";
 import {
   COOKIE_NAME,
   extractToken,
@@ -77,10 +83,20 @@ interface UserRow {
   role: string;
   email_verified: boolean;
   has_password?: boolean;
+  avatar_key?: string | null;
+  avatar_updated_at?: Date | string | null;
   created_at: Date;
 }
 
-function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: boolean; has_password?: boolean }) {
+function buildAvatarUrl(row: { id: number; avatar_key?: string | null; avatar_updated_at?: Date | string | null }): string | null {
+  if (!row.avatar_key) return null;
+  const ts = row.avatar_updated_at ? new Date(row.avatar_updated_at).getTime() : 0;
+  return `/api/auth/avatar/${row.id}${ts ? `?v=${ts}` : ""}`;
+}
+
+function serializeUser(
+  row: Omit<UserRow, "password_hash"> & { email_verified?: boolean; has_password?: boolean }
+) {
   return {
     id: row.id,
     fullName: row.full_name,
@@ -88,6 +104,7 @@ function serializeUser(row: Omit<UserRow, "password_hash"> & { email_verified?: 
     email: row.email,
     role: row.role,
     emailVerified: row.email_verified ?? false,
+    avatarUrl: buildAvatarUrl(row),
     ...(typeof row.has_password === "boolean" ? { hasPassword: row.has_password } : {}),
     createdAt: row.created_at,
   };
@@ -201,7 +218,7 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
 
   try {
     const result = await pool.query<UserRow>(
-      `SELECT id, full_name, brand_name, email, password_hash, role, email_verified, created_at
+      `SELECT id, full_name, brand_name, email, password_hash, role, email_verified, avatar_key, avatar_updated_at, created_at
        FROM users WHERE email = $1`,
       [email]
     );
@@ -245,7 +262,7 @@ router.get("/me", async (req: Request, res: Response) => {
   try {
     const payload = jwt.verify(token, getJwtSecret()) as unknown as AuthTokenPayload;
     const result = await pool.query<Omit<UserRow, "password_hash">>(
-      `SELECT id, full_name, brand_name, email, role, email_verified, (password_hash <> '') AS has_password, created_at
+      `SELECT id, full_name, brand_name, email, role, email_verified, avatar_key, avatar_updated_at, (password_hash <> '') AS has_password, created_at
        FROM users WHERE id = $1`,
       [payload.sub]
     );
@@ -441,7 +458,7 @@ router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Res
     const result = await pool.query<Omit<UserRow, "password_hash">>(
       `UPDATE users SET full_name = $1, updated_at = NOW()
        WHERE id = $2
-       RETURNING id, full_name, brand_name, email, role, email_verified, (password_hash <> '') AS has_password, created_at`,
+       RETURNING id, full_name, brand_name, email, role, email_verified, avatar_key, avatar_updated_at, (password_hash <> '') AS has_password, created_at`,
       [name, userId]
     );
     const user = result.rows[0];
@@ -453,6 +470,137 @@ router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Res
   } catch (err) {
     console.error("Update profile error:", err);
     res.status(500).json({ error: "Gagal memperbarui profil." });
+  }
+});
+
+// --- Account Avatar ---
+router.get("/avatar/:userId", async (req: Request, res: Response) => {
+  const userId = Number(req.params.userId);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    res.status(400).json({ error: "ID pengguna tidak valid." });
+    return;
+  }
+
+  try {
+    const result = await pool.query<{ avatar_key: string | null }>(
+      "SELECT avatar_key FROM users WHERE id = $1",
+      [userId]
+    );
+    const key = result.rows[0]?.avatar_key;
+    if (!key) {
+      res.status(404).json({ error: "Foto profil tidak ditemukan." });
+      return;
+    }
+
+    const buffer = await storage.read(key);
+    if (!buffer) {
+      res.status(404).json({ error: "Berkas foto profil tidak ditemukan." });
+      return;
+    }
+
+    const detected = detectImageBuffer(buffer);
+    if (!detected) {
+      res.status(415).json({ error: "Format foto profil tidak didukung." });
+      return;
+    }
+
+    res.setHeader("Content-Type", detected.mime);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.status(200).send(buffer);
+  } catch (err) {
+    console.error("GET /api/auth/avatar/:userId error:", err);
+    res.status(500).json({ error: "Gagal memuat foto profil." });
+  }
+});
+
+router.post(
+  "/avatar",
+  requireAuth,
+  withSingleFileUpload(avatarImageUpload.single("avatar"), "2 MB"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      res.status(400).json({ error: "Pilih berkas foto (JPG, PNG, atau WebP) terlebih dahulu." });
+      return;
+    }
+
+    const detected = detectImageBuffer(file.buffer);
+    if (!detected) {
+      res.status(400).json({
+        error: "Format gambar tidak valid. Gunakan berkas JPG, PNG, atau WebP (SVG tidak diizinkan).",
+      });
+      return;
+    }
+
+    const userId = req.user!.id;
+    const newKey = `avatars/usr_${userId}_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${detected.ext}`;
+
+    try {
+      const prevRes = await pool.query<{ avatar_key: string | null }>(
+        "SELECT avatar_key FROM users WHERE id = $1",
+        [userId]
+      );
+      const oldKey = prevRes.rows[0]?.avatar_key || null;
+
+      await storage.save(newKey, file.buffer);
+
+      const updated = await pool.query<Omit<UserRow, "password_hash">>(
+        `UPDATE users
+         SET avatar_key = $1, avatar_updated_at = NOW(), updated_at = NOW()
+         WHERE id = $2
+         RETURNING id, full_name, brand_name, email, role, email_verified, avatar_key, avatar_updated_at, (password_hash <> '') AS has_password, created_at`,
+        [newKey, userId]
+      );
+
+      if (oldKey && oldKey !== newKey) {
+        void storage.remove(oldKey);
+      }
+
+      const user = updated.rows[0];
+      res.status(200).json({
+        status: "ok",
+        avatarUrl: buildAvatarUrl(user),
+        user: serializeUser(user),
+      });
+    } catch (err) {
+      void storage.remove(newKey);
+      console.error("POST /api/auth/avatar error:", err);
+      res.status(500).json({ error: "Gagal menyimpan foto profil." });
+    }
+  }
+);
+
+router.delete("/avatar", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.id;
+  try {
+    const prevRes = await pool.query<{ avatar_key: string | null }>(
+      "SELECT avatar_key FROM users WHERE id = $1",
+      [userId]
+    );
+    const oldKey = prevRes.rows[0]?.avatar_key || null;
+
+    const updated = await pool.query<Omit<UserRow, "password_hash">>(
+      `UPDATE users
+       SET avatar_key = NULL, avatar_updated_at = NULL, updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, full_name, brand_name, email, role, email_verified, avatar_key, avatar_updated_at, (password_hash <> '') AS has_password, created_at`,
+      [userId]
+    );
+
+    if (oldKey) {
+      void storage.remove(oldKey);
+    }
+
+    const user = updated.rows[0];
+    res.status(200).json({
+      status: "ok",
+      avatarUrl: null,
+      user: serializeUser(user),
+    });
+  } catch (err) {
+    console.error("DELETE /api/auth/avatar error:", err);
+    res.status(500).json({ error: "Gagal menghapus foto profil." });
   }
 });
 
@@ -552,7 +700,7 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
     }
 
     const existing = await pool.query<UserRow>(
-      `SELECT id, full_name, brand_name, email, password_hash, auth_provider, role, created_at, email_verified
+      `SELECT id, full_name, brand_name, email, password_hash, auth_provider, role, created_at, email_verified, avatar_key, avatar_updated_at
        FROM users WHERE email = $1`,
       [email]
     );

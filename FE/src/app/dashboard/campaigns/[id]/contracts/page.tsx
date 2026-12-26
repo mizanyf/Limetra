@@ -22,6 +22,8 @@ interface ApiContractItem {
   publicAvgEngagement?: number;
   tradeOffApplied?: string | null;
   approvedAt?: string | null;
+  contractSource?: "AUTO" | "UPLOADED";
+  customContractFilename?: string | null;
   contractPdfUrl?: string;
 }
 
@@ -122,6 +124,8 @@ function BrandContractsContent() {
             deliverables,
             tradeOffSummary: c.tradeOffApplied ? [c.tradeOffApplied] : [],
             approvedAt,
+            contractSource: c.contractSource === "UPLOADED" ? "UPLOADED" : "AUTO",
+            customContractFilename: c.customContractFilename ?? null,
             contractPdfUrl:
               typeof c.contractPdfUrl === "string" && c.contractPdfUrl
                 ? c.contractPdfUrl
@@ -290,7 +294,10 @@ function BrandContractsContent() {
 
         <section className="lg:col-span-7">
           {activeContract ? (
-            <ContractPdfPreview contract={activeContract} />
+            <ContractPdfPreview
+              contract={activeContract}
+              onContractUpdated={() => setReloadKey((k) => k + 1)}
+            />
           ) : (
             <div className="rounded-[14px] bg-white border border-[#EAECEF] p-12 text-center text-[13px] text-[#526075]">
               Pilih dokumen kontrak di sisi kiri untuk menampilkan pratinjau.

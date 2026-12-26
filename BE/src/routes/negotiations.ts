@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { Response, Router } from "express";
 import { z } from "zod";
@@ -8,6 +9,13 @@ import {
   requireRole,
   requireVerifiedEmail,
 } from "../middleware/auth";
+import {
+  contractPdfUpload,
+  isPdfBuffer,
+  sanitizeDownloadFilename,
+  withSingleFileUpload,
+} from "../middleware/upload";
+import { storage } from "../services/storage";
 import {
   buildStructuredContractPdfBuffer,
   formatIdr,
@@ -551,6 +559,23 @@ router.get("/:negId/contract/pdf", async (req: AuthenticatedRequest, res: Respon
     }
 
     const row = check.row;
+    if (row.contract_source === "UPLOADED" && row.custom_contract_key) {
+      const customPdf = await storage.read(String(row.custom_contract_key));
+      if (!customPdf) {
+        res.status(404).json({ error: "Berkas kontrak kustom tidak ditemukan di penyimpanan." });
+        return;
+      }
+      const filename = sanitizeDownloadFilename(
+        String(row.custom_contract_filename || ""),
+        `limetra-contract-${row.id}.pdf`
+      );
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.status(200).send(customPdf);
+      return;
+    }
+
     const pdf = await buildStructuredContractPdfBuffer({
       row: {
         id: row.id,
@@ -569,10 +594,133 @@ router.get("/:negId/contract/pdf", async (req: AuthenticatedRequest, res: Respon
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="limetra-contract-${row.id}.pdf"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.status(200).send(pdf);
   } catch (err) {
     console.error("GET /api/negotiations/:negId/contract/pdf error:", err);
     res.status(500).json({ error: "Gagal mengunduh kontrak PDF." });
+  }
+});
+
+router.post(
+  "/:negId/contract/upload",
+  requireVerifiedEmail,
+  withSingleFileUpload(contractPdfUpload.single("file"), "5 MB"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      res.status(400).json({ error: "Pilih berkas kontrak PDF terlebih dahulu." });
+      return;
+    }
+    if (!isPdfBuffer(file.buffer)) {
+      res.status(400).json({ error: "Berkas tidak valid. Pastikan file adalah PDF asli (%PDF-)." });
+      return;
+    }
+
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    if (check.row.status === "REJECTED" || check.row.status === "INVITED") {
+      res.status(409).json({
+        error: "Kontrak kustom tidak dapat diunggah untuk sesi yang belum dimulai atau sudah ditolak.",
+      });
+      return;
+    }
+
+    const newKey = `contracts/${check.row.id}_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.pdf`;
+    const safeName = sanitizeDownloadFilename(file.originalname || "", `kontrak-${check.row.id}.pdf`);
+    const oldKey = check.row.custom_contract_key ? String(check.row.custom_contract_key) : null;
+
+    try {
+      await storage.save(newKey, file.buffer);
+      const updated = await pool.query(
+        `UPDATE negotiations
+         SET contract_source = 'UPLOADED',
+             custom_contract_key = $1,
+             custom_contract_filename = $2,
+             custom_contract_uploaded_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $3
+         RETURNING contract_source, custom_contract_filename, custom_contract_uploaded_at`,
+        [newKey, safeName, check.row.id]
+      );
+
+      await pool.query(
+        `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+         VALUES ($1, $2, $3, 'CUSTOM_CONTRACT_UPLOADED', 'INFO', $4, 'CONTRACT_SOURCE_UPLOADED', $5)`,
+        [
+          makeId("log"),
+          check.row.campaign_id,
+          check.row.id,
+          check.row.creator_handle,
+          `Brand mengunggah kontrak PDF kustom: ${safeName}`,
+        ]
+      );
+
+      if (oldKey && oldKey !== newKey) {
+        void storage.remove(oldKey);
+      }
+
+      const row = updated.rows[0];
+      res.status(200).json({
+        contractSource: row.contract_source,
+        customContractFilename: row.custom_contract_filename,
+        customContractUploadedAt: row.custom_contract_uploaded_at,
+      });
+    } catch (err) {
+      void storage.remove(newKey);
+      console.error("POST /api/negotiations/:negId/contract/upload error:", err);
+      res.status(500).json({ error: "Gagal mengunggah kontrak PDF kustom." });
+    }
+  }
+);
+
+router.delete("/:negId/contract/upload", requireVerifiedEmail, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const check = await getOwnedNegotiation(String(req.params.negId), req.user!.id);
+    if (!check.row) {
+      res.status(check.status).json({ error: check.status === 404 ? "Negosiasi tidak ditemukan." : "Akses ditolak." });
+      return;
+    }
+
+    const oldKey = check.row.custom_contract_key ? String(check.row.custom_contract_key) : null;
+    await pool.query(
+      `UPDATE negotiations
+       SET contract_source = 'AUTO',
+           custom_contract_key = NULL,
+           custom_contract_filename = NULL,
+           custom_contract_uploaded_at = NULL,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [check.row.id]
+    );
+
+    if (oldKey) {
+      void storage.remove(oldKey);
+      await pool.query(
+        `INSERT INTO audit_logs (id, campaign_id, negotiation_id, type, severity, creator_handle, action_taken, detail)
+         VALUES ($1, $2, $3, 'CUSTOM_CONTRACT_REMOVED', 'INFO', $4, 'CONTRACT_SOURCE_AUTO', $5)`,
+        [
+          makeId("log"),
+          check.row.campaign_id,
+          check.row.id,
+          check.row.creator_handle,
+          "Brand mengembalikan kontrak ke template otomatis Limetra.",
+        ]
+      );
+    }
+
+    res.status(200).json({
+      contractSource: "AUTO",
+      customContractFilename: null,
+      customContractUploadedAt: null,
+    });
+  } catch (err) {
+    console.error("DELETE /api/negotiations/:negId/contract/upload error:", err);
+    res.status(500).json({ error: "Gagal mengembalikan kontrak ke otomatis." });
   }
 });
 
