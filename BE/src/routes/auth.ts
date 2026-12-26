@@ -438,9 +438,14 @@ router.post("/reset-password", resetPasswordRateLimiter, async (req: Request, re
   }
 });
 
-const updateProfileSchema = z.object({
-  name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120, "Nama maksimal 120 karakter."),
-});
+const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(2, "Nama minimal 2 karakter.").max(120, "Nama maksimal 120 karakter.").optional(),
+    brandName: z.string().trim().min(2, "Nama brand minimal 2 karakter.").max(160, "Nama brand maksimal 160 karakter.").optional(),
+  })
+  .refine((d) => Boolean(d.name || d.brandName), {
+    message: "Nama atau nama brand wajib diisi.",
+  });
 
 router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = updateProfileSchema.safeParse(req.body);
@@ -451,15 +456,18 @@ router.patch("/profile", requireAuth, async (req: AuthenticatedRequest, res: Res
     return;
   }
 
-  const { name } = parsed.data;
+  const { name, brandName } = parsed.data;
   const userId = req.user!.id;
 
   try {
     const result = await pool.query<Omit<UserRow, "password_hash">>(
-      `UPDATE users SET full_name = $1, updated_at = NOW()
-       WHERE id = $2
+      `UPDATE users
+       SET full_name = COALESCE($1, full_name),
+           brand_name = COALESCE($2, brand_name),
+           updated_at = NOW()
+       WHERE id = $3
        RETURNING id, full_name, brand_name, email, role, email_verified, avatar_key, avatar_updated_at, (password_hash <> '') AS has_password, created_at`,
-      [name, userId]
+      [name ?? null, brandName ?? null, userId]
     );
     const user = result.rows[0];
     if (!user) {

@@ -235,6 +235,7 @@ export default function BrandSettingsPage() {
   const [profileEmailVerified, setProfileEmailVerified] = useState<boolean | null>(null);
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [avatarLoading, setAvatarLoading] = useState(false);
   const [avatarError, setAvatarError] = useState("");
   const [avatarSuccess, setAvatarSuccess] = useState("");
@@ -276,7 +277,9 @@ export default function BrandSettingsPage() {
           return;
         }
         if (data?.user) {
-          setProfileName(data.user.fullName || "");
+          setProfileName(
+            data.user.brandName || data.user.fullName || data.user.email || ""
+          );
           setProfileEmail(data.user.email || "");
           if (typeof data.user.emailVerified === "boolean") {
             setProfileEmailVerified(data.user.emailVerified);
@@ -457,13 +460,8 @@ export default function BrandSettingsPage() {
     try {
       const res = await apiFetch("/api/auth/profile", {
         method: "PATCH",
-        body: JSON.stringify({ name: profileName.trim() }),
+        body: JSON.stringify({ brandName: profileName.trim() }),
       });
-
-      if (res.status === 401) {
-        handleUnauthorized(router);
-        return;
-      }
 
       if (res.status === 401) {
         handleUnauthorized(router);
@@ -473,6 +471,7 @@ export default function BrandSettingsPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setProfileSuccess(true);
+        window.dispatchEvent(new Event("limetra-profile-updated"));
         setTimeout(() => setProfileSuccess(false), 3000);
       } else {
         setProfileError(data.error || "Gagal memperbarui profil.");
@@ -633,16 +632,17 @@ export default function BrandSettingsPage() {
                   Akun Saya
                 </h2>
                 <p className="text-[12px] text-[#526075] mt-0.5">
-                  Perbarui nama lengkap dan lihat status verifikasi email. Pengaturan ini berlaku untuk seluruh akun Anda (global), bukan hanya kampanye ini.
+                  Perbarui nama brand dan lihat status verifikasi email. Pengaturan ini berlaku untuk seluruh akun Anda (global), bukan hanya kampanye ini.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-4">
                 <div className="w-14 h-14 rounded-full bg-[#261E40] text-[#DDD6FE] text-base font-semibold flex items-center justify-center overflow-hidden shrink-0 border border-[#E2E8F0]">
-                  {avatarUrl ? (
+                  {avatarUrl && avatarUrl !== failedAvatarUrl ? (
                     <img
                       src={avatarUrl.startsWith("http") ? avatarUrl : `${API_BASE}${avatarUrl}`}
                       alt={profileName || "Foto Profil"}
+                      onError={() => setFailedAvatarUrl(avatarUrl)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -702,7 +702,7 @@ export default function BrandSettingsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block space-y-1.5 sm:col-span-2">
                   <span className="text-[12px] font-medium text-[#475569]">
-                    Nama Lengkap
+                    Nama Brand
                   </span>
                   <input
                     type="text"

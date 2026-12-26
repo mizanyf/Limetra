@@ -165,12 +165,19 @@ function BrandShellInner({ children }: { children: ReactNode }) {
           const data = await res.json().catch(() => ({}));
           if (!active) return;
           setEmailVerified(!!data?.user?.emailVerified);
-          if (typeof data?.user?.fullName === "string" && data.user.fullName.trim()) {
-            setProfileName(data.user.fullName.trim());
+          const brandVal =
+            typeof data?.user?.brandName === "string" ? data.user.brandName.trim() : "";
+          const fullVal =
+            typeof data?.user?.fullName === "string" ? data.user.fullName.trim() : "";
+          const emailVal =
+            typeof data?.user?.email === "string" ? data.user.email.trim() : "";
+          const primaryDisplay = brandVal || fullVal || emailVal;
+          if (primaryDisplay) {
+            setProfileName(primaryDisplay);
           }
-          if (typeof data?.user?.brandName === "string" && data.user.brandName.trim()) {
-            setProfileBrand(data.user.brandName.trim());
-          }
+          setProfileBrand(
+            fullVal && fullVal !== primaryDisplay ? fullVal : "Pemilik Kampanye"
+          );
           setAvatarUrl(typeof data?.user?.avatarUrl === "string" ? data.user.avatarUrl : null);
         } else if (res.status === 401) {
           setEmailVerified(null);
