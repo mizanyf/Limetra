@@ -37,6 +37,7 @@ interface WorkspaceShellProps {
   switcherLabel: string;
   switcherDot?: "emerald" | "rose";
   switcherSlot?: ReactNode;
+  notificationSlot?: ReactNode;
   navGroups: SidebarNavGroup[];
   profileInitials: string;
   profileName: string;
@@ -58,6 +59,7 @@ export function WorkspaceShell({
   switcherLabel,
   switcherDot,
   switcherSlot,
+  notificationSlot,
   navGroups,
   profileInitials,
   profileName,
@@ -388,49 +390,23 @@ export function WorkspaceShell({
               </div>
             ) : null}
 
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setHelpOpen(false);
-                  setNotifOpen((prev) => !prev);
-                }}
-                aria-expanded={notifOpen}
-                aria-haspopup="dialog"
-                aria-label="Status dan Notifikasi Portal"
-                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] focus-visible:outline-2 focus-visible:outline-[#6D28D9]"
-              >
-                <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-
-              {notifOpen ? (
-                <div
-                  role="dialog"
-                  aria-label="Ringkasan status portal"
-                  className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 rounded-xl bg-white border border-[#EAECEF] shadow-[0_8px_24px_rgba(15,23,42,0.08)] p-4 space-y-3"
+            {notificationSlot ?? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHelpOpen(false);
+                    setNotifOpen((prev) => !prev);
+                  }}
+                  aria-expanded={notifOpen}
+                  aria-haspopup="dialog"
+                  aria-label="Status dan Notifikasi Portal"
+                  className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#526075] hover:text-[#111827] hover:bg-[#F3F4F6] focus-visible:outline-2 focus-visible:outline-[#6D28D9]"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F1F3F7]">
-                    <p className="text-[12px] font-semibold text-[#111827]">
-                      Status Operasional
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setNotifOpen(false)}
-                      aria-label="Tutup ringkasan status"
-                      className="min-h-[44px] min-w-[44px] -m-2 inline-flex items-center justify-center rounded-md text-[#526075] hover:text-[#111827]"
-                    >
-                      <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="space-y-2 text-[12px] text-[#4B5563]">
-                    <p className="font-medium text-[#111827]">{topbarStatusText}</p>
-                    <p>
-                      Seluruh batas anggaran dan validasi CPE berjalan terpisah dari lapisan AI.
-                    </p>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+                  <Bell className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

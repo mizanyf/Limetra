@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 import {
   Activity,
   AlertTriangle,
@@ -23,6 +24,7 @@ import {
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { BrandPortalProvider, useBrandPortal } from "./BrandPortalContext";
 import { CreateCampaignModal } from "./CreateCampaignModal";
+import { NotificationBell } from "./NotificationBell";
 
 function BrandCampaignSwitcher({
   onOpenCreate,
@@ -143,6 +145,28 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     campaignNotFound,
   } = useBrandPortal();
   const [createOpen, setCreateOpen] = useState(false);
+  const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function fetchMe() {
+      try {
+        const res = await apiFetch("/api/auth/me");
+        if (!active) return;
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setEmailVerified(!!data?.user?.emailVerified);
+        } else if (res.status === 401) {
+          setEmailVerified(null);
+        }
+      } catch {
+        setEmailVerified(null);
+      }
+    }
+    fetchMe();
+  }, []);
+
+  const showVerificationBanner = emailVerified === false;
 
   const base = `/dashboard/campaigns/${campaignId}`;
   const hasCampaigns = campaigns.length > 0;
@@ -224,6 +248,33 @@ function BrandShellInner({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
+  const verificationBanner = showVerificationBanner ? (
+    <div className="sticky top-0 z-40 bg-amber-50 border-b border-amber-100 px-6 sm:px-7">
+      <div className="flex items-start gap-3 py-3">
+        <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+        <div>
+          <p className="text-[13px] font-medium text-amber-900">
+            Email Anda belum terverifikasi
+          </p>
+          <p className="text-[12px] text-amber-800 mt-0.5">
+            Verifikasi email untuk menerima notifikasi penting tentang negosiasi kampanye.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void apiFetch("/api/auth/resend-verification", {
+                method: "POST",
+              }).catch(() => {});
+            }}
+            className="mt-2 inline-flex items-center gap-2 min-h-[36px] px-3 py-1 rounded-[8px] bg-amber-600 text-[12px] font-semibold text-white hover:bg-amber-700 transition-colors"
+          >
+            Kirim Ulang Verifikasi
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   const navGroups: SidebarNavGroup[] = [
     {
       label: "WORKSPACE",
@@ -282,6 +333,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
 
   return (
     <>
+      {verificationBanner}
       <WorkspaceShell
         logoHref="/dashboard"
         logoLabel="Kembali ke Dashboard"
@@ -289,6 +341,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
         switcherSlot={
           <BrandCampaignSwitcher onOpenCreate={() => setCreateOpen(true)} />
         }
+        notificationSlot={<NotificationBell />}
         navGroups={navGroups}
         profileInitials="BM"
         profileName="Brand Manager"

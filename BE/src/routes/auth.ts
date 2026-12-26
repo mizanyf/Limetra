@@ -208,7 +208,7 @@ router.get("/me", async (req: Request, res: Response) => {
   try {
     const payload = jwt.verify(token, getJwtSecret()) as unknown as AuthTokenPayload;
     const result = await pool.query<Omit<UserRow, "password_hash">>(
-      `SELECT id, full_name, brand_name, email, role, created_at
+      `SELECT id, full_name, brand_name, email, role, email_verified, created_at
        FROM users WHERE id = $1`,
       [payload.sub]
     );
