@@ -306,7 +306,7 @@ export default function DocsClient() {
                     <p className="font-semibold text-white">2. Cara Kerja AI &amp; Counter-Offer</p>
                     <p className="mt-1">
                       Kreator mengklik <strong>Mulai Negosiasi</strong>, mengisi <strong>Nominal Penawaran (Rp)</strong> dan pesan chat. Sistem memeriksa pesan pra-LLM dari percobaan manipulasi, lalu mengevaluasi harga secara deterministik di luar AI:
-                      jika di bawah batas efektif → status menjadi <code>PENDING_APPROVAL</code>; jika sedikit di atas batas → AI mengajukan <em>counter-offer</em> + benefit non-tunai; jika melampaui ambang eskalasi atau batas ronde → status menjadi <code>ESCALATED</code>.
+                      jika di bawah batas efektif → status menjadi <strong>Menunggu Persetujuan</strong>; jika sedikit di atas batas → AI mengajukan <em>counter-offer</em> + benefit non-tunai; jika melampaui ambang eskalasi atau batas ronde → status menjadi <strong>Eskalasi</strong>.
                     </p>
                   </li>
                   <li className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
@@ -378,7 +378,7 @@ export default function DocsClient() {
                   <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-2">
                     <h3 className="text-sm font-semibold text-white">Antrean Persetujuan (HITL)</h3>
                     <p>
-                      Menampilkan sesi berstatus <code>PENDING_APPROVAL</code> atau <code>ESCALATED</code> lengkap dengan proyeksi CPE, status plafon, dan tombol Setujui / Minta Revisi.
+                      Menampilkan sesi berstatus <strong>Menunggu Persetujuan</strong> atau <strong>Eskalasi</strong> lengkap dengan proyeksi CPE, status plafon, dan tombol Setujui / Minta Revisi.
                     </p>
                   </div>
                   <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-2">
@@ -390,7 +390,7 @@ export default function DocsClient() {
                   <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-2">
                     <h3 className="text-sm font-semibold text-white">Kontrak PDF &amp; Audit Log</h3>
                     <p>
-                      Setelah deal berstatus <code>AGREED</code>, ringkasan kontrak PDF resmi dapat diunduh dari menu <strong>Kontrak PDF</strong>. Semua pemeriksaan guardrail &amp; blokir injeksi tercatat di <strong>Audit Log</strong> dan dapat diekspor ke CSV.
+                      Setelah deal berstatus <strong>Disetujui</strong>, ringkasan kontrak PDF resmi dapat diunduh dari menu <strong>Kontrak PDF</strong>. Semua pemeriksaan guardrail &amp; blokir injeksi tercatat di <strong>Audit Log</strong> dan dapat diekspor ke CSV.
                     </p>
                   </div>
                 </div>

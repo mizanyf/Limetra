@@ -14,6 +14,7 @@ import {
 } from "@/lib/mock/admin.mock";
 import { formatIdr, formatNumberId } from "@/lib/mock/types";
 import { getCurrentWibTime } from "@/lib/format";
+import { getTraceStatusLabel } from "@/lib/statusLabels";
 import { apiFetch } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -332,7 +333,7 @@ export default function AdminSandboxPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <p className={`text-[11.5px] font-semibold ${statusTone}`}>
-                        {stage.status}
+                        {getTraceStatusLabel(stage.status)}
                       </p>
                       <p className="text-[11px] text-[#526075] tabular-nums mt-0.5">
                         {stage.latencyMs} ms

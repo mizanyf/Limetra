@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { formatWibTime } from "@/lib/format";
+import { getContractStatusLabel } from "@/lib/statusLabels";
 
 interface TakeoverMessage {
   id: string;
@@ -362,7 +363,7 @@ export default function BrandTakeoverPage() {
                     ? "Kendali Manual Aktif: Balasan otomatis AI dijeda. Pesan Anda dikirim langsung sebagai Brand Manager."
                     : canTakeover
                       ? "Mode AI Aktif: Klik Ambil Alih Sesi di kanan atas untuk membalas kreator secara manual."
-                      : `Sesi berstatus ${activeSession.status} tidak dapat diambil alih atau dibalas manual.`}
+                      : `Sesi berstatus ${getContractStatusLabel(activeSession.status)} tidak dapat diambil alih atau dibalas manual.`}
                 </span>
               </div>
 

@@ -213,7 +213,7 @@ export function AdminShellLayout({ children }: { children: ReactNode }) {
             />
           </div>
           <p className="text-[12px] font-semibold uppercase tracking-wider text-[#B45309]">
-            403 — Akses Ditolak
+            Akses Ditolak
           </p>
           <h1 className="text-[20px] font-semibold text-[#111827]">
             Halaman ini hanya untuk Super Admin

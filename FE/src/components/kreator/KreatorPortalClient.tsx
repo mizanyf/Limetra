@@ -841,7 +841,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
             <span
               className={`hidden md:inline-block text-[12px] font-semibold tracking-wide ${STATUS_COLOR_ON_DARK[status]}`}
             >
-              {status}
+              {STATUS_LABEL_FOR_CREATOR[status] ?? status}
             </span>
 
             <button
@@ -888,7 +888,7 @@ export function KreatorPortalClient({ token }: KreatorPortalClientProps) {
                 <span
                   className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide shrink-0 ${STATUS_BADGE_ON_LIGHT[status]}`}
                 >
-                  {status}
+                  {STATUS_LABEL_FOR_CREATOR[status] ?? status}
                 </span>
               </div>
               <div className="mt-1 flex items-center justify-between gap-2 flex-wrap text-[12.5px] text-[#526075]">

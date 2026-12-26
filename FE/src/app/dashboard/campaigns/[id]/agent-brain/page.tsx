@@ -11,6 +11,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { formatIdr } from "@/lib/format";
+import { getTraceStatusLabel } from "@/lib/statusLabels";
 import { apiFetch, handleUnauthorized } from "@/lib/api";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useBrandPortal } from "@/components/brand/BrandPortalContext";
@@ -360,7 +361,7 @@ export default function BrandAgentBrainPage() {
                       }`}
                     >
                       <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      {item.status}
+                      {getTraceStatusLabel(item.status)}
                     </span>
                     <p className="text-[11px] text-[#526075] tabular-nums mt-0.5">
                       {item.latencyMs} ms

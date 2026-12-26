@@ -12,6 +12,7 @@ import {
   AUDIT_LOG_TYPES,
   getAuditTypeLabel,
   getSeverityBadgeClass,
+  getSeverityLabel,
   type AuditLogType,
 } from "@/lib/auditTypes";
 
@@ -75,15 +76,15 @@ export default function AdminAuditLogsPage() {
           ? data.logs.map((log: Record<string, unknown>) => ({
               id: String(log.id ?? ""),
               timestamp: formatDateTimeId(typeof log.createdAt === "string" ? log.createdAt : ""),
-              campaign: typeof log.campaignId === "string" && log.campaignId ? log.campaignId : "N/A",
-              session: typeof log.creatorHandle === "string" && log.creatorHandle ? log.creatorHandle : "System",
+              campaign: typeof log.campaignId === "string" && log.campaignId ? log.campaignId : "Tidak Ada",
+              session: typeof log.creatorHandle === "string" && log.creatorHandle ? log.creatorHandle : "Sistem",
               category: String(log.type ?? ""),
               summary:
                 (typeof log.detail === "string" && log.detail) ||
                 (typeof log.actionTaken === "string" && log.actionTaken) ||
                 "",
               severity: String(log.severity ?? "INFO"),
-              isolationNote: "Strict isolation enforced",
+              isolationNote: "Isolasi ketat aktif",
             }))
           : [];
         setLogs(mapped);
@@ -210,13 +211,13 @@ export default function AdminAuditLogsPage() {
           tone="emerald"
         />
         <KpiCard
-          label="Medium"
+          label="Sedang"
           value={String(logs.filter((l) => l.severity === "MEDIUM").length)}
           sublabel="Perlu perhatian"
           tone="amber"
         />
         <KpiCard
-          label="High"
+          label="Tinggi"
           value={String(logs.filter((l) => l.severity === "HIGH").length)}
           sublabel="Masalah kritis"
           tone="slate"
@@ -287,11 +288,11 @@ export default function AdminAuditLogsPage() {
                       <span
                         className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(entry.severity)}`}
                       >
-                        {entry.severity}
+                        {getSeverityLabel(entry.severity)}
                       </span>
                     </div>
                     <p className="text-[13px] font-medium text-[#111827] mb-1">
-                      {entry.category}
+                      {getAuditTypeLabel(entry.category)}
                     </p>
                     <p className="text-[12px] text-[#526075] line-clamp-2">
                       {entry.summary}
@@ -313,7 +314,7 @@ export default function AdminAuditLogsPage() {
                   </div>
                   <div>
                     <h2 className="text-[15px] font-semibold text-[#111827]">
-                      {activeEntry.category}
+                      {getAuditTypeLabel(activeEntry.category)}
                     </h2>
                     <p className="text-[12px] text-[#526075] mt-0.5">
                       {activeEntry.timestamp}
@@ -323,7 +324,7 @@ export default function AdminAuditLogsPage() {
                 <span
                   className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClass(activeEntry.severity)}`}
                 >
-                  {activeEntry.severity}
+                  {getSeverityLabel(activeEntry.severity)}
                 </span>
               </div>
 

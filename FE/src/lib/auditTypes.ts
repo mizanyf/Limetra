@@ -44,3 +44,15 @@ export function getSeverityBadgeClass(severity: string): string {
     "bg-[#F1F5F9] text-[#475569]"
   );
 }
+
+export const SEVERITY_LABELS: Record<string, string> = {
+  INFO: "Info",
+  MEDIUM: "Sedang",
+  HIGH: "Tinggi",
+  WARNING: "Peringatan",
+  ERROR: "Galat",
+};
+
+export function getSeverityLabel(severity: string): string {
+  return SEVERITY_LABELS[severity.toUpperCase()] ?? severity;
+}

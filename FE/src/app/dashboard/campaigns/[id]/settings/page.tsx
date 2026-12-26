@@ -702,14 +702,14 @@ export default function BrandSettingsPage() {
                 {
                   id: "notify-esc",
                   title: "Peringatan Eskalasi Tarif",
-                  desc: "Beri tahu Brand Manager ketika penawaran melewati batas CPE dan status berpindah ke ESCALATED.",
+                  desc: "Beri tahu Brand Manager ketika penawaran melewati batas CPE dan status berpindah ke Eskalasi (perlu peninjauan manual).",
                   checked: notifyEscalation,
                   toggle: () => setNotifyEscalation((v) => !v),
                 },
                 {
                   id: "auto-pdf",
                   title: "Siapkan Draf Sertifikat Audit Otomatis",
-                  desc: "Susun pratinjau Kontrak PDF segera setelah status mencapai PENDING_APPROVAL.",
+                  desc: "Susun pratinjau Kontrak PDF segera setelah status mencapai Menunggu Persetujuan.",
                   checked: autoPdfDraft,
                   toggle: () => setAutoPdfDraft((v) => !v),
                 },
