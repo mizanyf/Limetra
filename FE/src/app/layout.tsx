@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     siteName: "Limetra",
   },
   icons: {
-    icon: "/LogoLimetra.png",
+    icon: "/images/limetra-l-white.png",
   },
 };
 
