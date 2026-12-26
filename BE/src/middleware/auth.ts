@@ -61,7 +61,7 @@ export async function requireAuth(
   try {
     const payload = jwt.verify(token, getJwtSecret()) as unknown as AuthTokenPayload;
     const result = await pool.query(
-      "SELECT id, full_name, brand_name, email, role FROM users WHERE id = $1",
+      "SELECT id, full_name, brand_name, email, role, email_verified FROM users WHERE id = $1",
       [payload.sub]
     );
     const row = result.rows[0];

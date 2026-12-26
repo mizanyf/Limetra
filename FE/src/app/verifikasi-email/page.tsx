@@ -63,6 +63,15 @@ function VerifikasiEmailContent() {
             </Link>
           </>
         )}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              if (window.location.pathname === '/verifikasi-email') {
+                setTimeout(() => { window.location.href = '/masuk'; }, 3000);
+              }
+            `,
+          }}
+        />
         {status === "error" && (
           <>
             <h1 className="text-2xl font-bold mb-3 text-rose-400">Verifikasi Gagal</h1>

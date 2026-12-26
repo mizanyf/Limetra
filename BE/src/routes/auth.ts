@@ -167,7 +167,7 @@ router.post("/login", authRateLimiter, async (req: Request, res: Response) => {
 
   try {
     const result = await pool.query<UserRow>(
-      `SELECT id, full_name, brand_name, email, password_hash, role, created_at
+      `SELECT id, full_name, brand_name, email, password_hash, role, email_verified, created_at
        FROM users WHERE email = $1`,
       [email]
     );

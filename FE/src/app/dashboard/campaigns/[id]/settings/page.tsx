@@ -473,6 +473,9 @@ export default function BrandSettingsPage() {
                   <span className="text-[12px] font-medium text-[#475569]">
                     Kata Sandi Saat Ini
                   </span>
+                  <p className="text-[11px] text-[#526075]">
+                    Boleh dikosongkan jika Anda masuk via Google (belum punya kata sandi lokal).
+                  </p>
                   <input
                     type="password"
                     value={currentPassword}

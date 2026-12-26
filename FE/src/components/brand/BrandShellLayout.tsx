@@ -147,6 +147,7 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   } = useBrandPortal();
   const [createOpen, setCreateOpen] = useState(false);
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -248,8 +249,6 @@ function BrandShellInner({ children }: { children: ReactNode }) {
   if (!hasCampaigns || isInvalidCampaign) {
     return <>{children}</>;
   }
-
-  const [dismissed, setDismissed] = useState(false);
 
   const verificationBanner =
     showVerificationBanner && !dismissed ? (
