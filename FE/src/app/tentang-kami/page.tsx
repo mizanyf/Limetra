@@ -40,6 +40,7 @@ export default function TentangKamiPage() {
             aria-label="Limetra"
             className="inline-flex h-12 md:h-14 items-center overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/LogoLimetra.png"
               alt="Limetra"
@@ -127,6 +128,7 @@ export default function TentangKamiPage() {
                   className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition-colors hover:border-slate-300"
                 >
                   <div className="aspect-[4/4.2] w-full overflow-hidden border-b border-slate-100 bg-gradient-to-b from-slate-50 to-slate-100/90 px-4 pt-6 flex items-end justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={member.photo}
                       alt={member.name}
@@ -211,6 +213,7 @@ export default function TentangKamiPage() {
                 aria-hidden="true"
                 className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF] p-1.5"
               >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/images/limetra-l-white.png"
                   alt=""

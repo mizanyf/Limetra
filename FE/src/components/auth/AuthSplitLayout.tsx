@@ -171,6 +171,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
             aria-label="Limetra"
             className="inline-flex h-12 items-center overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/LogoLimetra.png"
               alt="Limetra"
@@ -202,6 +203,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
             aria-label="Limetra"
             className="inline-flex h-11 items-center overflow-hidden rounded-lg bg-[#090514] px-3"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/LogoLimetra.png"
               alt="Limetra"

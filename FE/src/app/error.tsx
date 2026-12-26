@@ -3,7 +3,6 @@
 import { ErrorView } from "@/components/ErrorView";
 
 export default function RouteError({
-  error: _error,
   reset,
 }: {
   error: Error & { digest?: string };

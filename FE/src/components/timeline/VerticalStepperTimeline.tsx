@@ -224,6 +224,7 @@ export default function VerticalStepperTimeline() {
                       </p>
                       <div className="bg-white rounded-2xl p-6 border border-slate-100 mt-auto">
                         <div className="flex items-center justify-center h-52 sm:h-60">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={`/images/flow-${step.id}-${
                               step.id === 1 ? 'negotiating' : step.id === 2 ? 'approval' : step.id === 3 ? 'agreed' : 'audit-pdf'
@@ -256,6 +257,7 @@ export default function VerticalStepperTimeline() {
           ].map((item, idx) => (
             <div key={idx} className="p-6 flex items-center gap-5">
               <div className="w-14 h-14 shrink-0 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden p-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={item.img}
                   alt={item.title}

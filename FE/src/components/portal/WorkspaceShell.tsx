@@ -50,8 +50,8 @@ interface WorkspaceShellProps {
   searchPlaceholder: string;
   searchValue: string;
   onSearchChange: (value: string) => void;
-  helpTitle: string;
-  helpDescription: string;
+  helpTitle?: string;
+  helpDescription?: string;
   children: ReactNode;
 }
 
@@ -74,8 +74,6 @@ export function WorkspaceShell({
   searchPlaceholder,
   searchValue,
   onSearchChange,
-  helpTitle,
-  helpDescription,
   children,
 }: WorkspaceShellProps) {
   const pathname = usePathname();
@@ -300,6 +298,7 @@ export function WorkspaceShell({
             >
               <div className="w-8 h-8 rounded-full bg-[#261E40] text-[#DDD6FE] text-[12px] font-semibold flex items-center justify-center shrink-0 overflow-hidden">
                 {resolvedAvatarSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={resolvedAvatarSrc}
                     alt={profileName}

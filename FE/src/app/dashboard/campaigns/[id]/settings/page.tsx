@@ -639,6 +639,7 @@ export default function BrandSettingsPage() {
               <div className="flex flex-wrap items-center gap-4">
                 <div className="w-14 h-14 rounded-full bg-[#261E40] text-[#DDD6FE] text-base font-semibold flex items-center justify-center overflow-hidden shrink-0 border border-[#E2E8F0]">
                   {avatarUrl && avatarUrl !== failedAvatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={avatarUrl.startsWith("http") ? avatarUrl : `${API_BASE}${avatarUrl}`}
                       alt={profileName || "Foto Profil"}

@@ -200,6 +200,7 @@ export default function LandingPage() {
             aria-label="Limetra"
             className="inline-flex h-12 md:h-14 items-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/LogoLimetra.png"
               alt="Limetra"
@@ -470,6 +471,7 @@ export default function LandingPage() {
                   className="gsap-fitur-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-square overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={item.img}
                       alt={item.title}
@@ -619,6 +621,7 @@ export default function LandingPage() {
                   className="gsap-peran-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-[4/3] overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={item.img}
                       alt={item.title}
@@ -662,6 +665,7 @@ export default function LandingPage() {
                 aria-hidden="true"
                 className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF] p-1.5"
               >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/images/limetra-l-white.png"
                   alt=""
