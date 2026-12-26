@@ -18,194 +18,57 @@
 
 ## Tentang Limetra
 
-**Limetra** adalah platform *monorepo* yang membantu tim *brand* dan agensi menegosiasikan *rate card* kreator secara otomatis tanpa pernah melewati batas anggaran (*overbudget*).
+**Limetra** adalah platform *monorepo* (`FE/` + `BE/`) yang membantu tim *brand* dan agensi menegosiasikan *rate card* kreator secara otomatis tanpa pernah melewati batas anggaran (*overbudget*).
 
-Alih-alih menyerahkan keputusan angka sepenuhnya kepada AI, Limetra memisahkan **kecerdasan bahasa** dari **validasi matematis deterministik** dan mewajibkan **persetujuan manual manusia (*Human-in-the-Loop*)** sebelum kesepakatan resmi disahkan.
-
----
-
-## Pratinjau Halaman
-
-| Keunggulan Utama (`#fitur`) | Halaman Masuk (`/masuk`) |
-| --- | --- |
-| ![Keunggulan Limetra](./docs/screenshots/landing-fitur.png) | ![Halaman Masuk](./docs/screenshots/auth-masuk.png) |
-
-| Tentang Kami (`/tentang-kami`) | Halaman 404 (`not-found.tsx`) |
-| --- | --- |
-| ![Tentang Kami](./docs/screenshots/tentang-kami.png) | ![Halaman 404](./docs/screenshots/page-404.png) |
+Limetra memisahkan **kecerdasan bahasa** dari **validasi matematis deterministik** di luar LLM, mengisolasi batas anggaran rahasia di server, dan mewajibkan **persetujuan manual manusia (*Human-in-the-Loop*)** sebelum kesepakatan disahkan menjadi kontrak PDF.
 
 ---
 
-## Aktor & Alur Kerja
+## Dokumentasi & Panduan
 
-| Aktor | Cara Akses | Peran Utama |
-| --- | --- | --- |
-| **Brand** (*Campaign Manager*) | Daftar / Login (`/daftar`, `/masuk`) | Mengatur batas anggaran rahasia, memantau negosiasi AI, menyetujui deal secara manual, mengambil alih saat *escalated*, dan mengunduh kontrak PDF. |
-| **Kreator** (KOL) | **Tanpa login** (*magic link*) | Membuka tautan khusus untuk membalas penawaran *rate card* atau opsi tukar nilai tanpa melihat batas anggaran internal *brand*. |
-| **Super Admin** (*AI Ops*) | Login khusus (`/admin`) | Mengonfigurasi *guardrail*, memantau log keamanan/audit, mengaktifkan *Global AI Kill-Switch*, dan melakukan *reset sandbox* demo. |
-
-### Ringkasan Alur
-1. **Brand** menentukan batas anggaran maksimal (rahasia) dan target *deliverables*.
-2. **Sistem** mengirim *magic link* unik ke kreator tanpa mewajibkan pembuatan akun.
-3. **AI Limetra** menegosiasikan harga dan opsi *value-swap* sambil divalidasi secara matematis di luar LLM.
-4. **Human-in-the-Loop:** AI tidak pernah mengesahkan kesepakatan sendiri — tim *brand* meninjau dan mengeklik **Setujui**.
-5. **Kontrak PDF & Audit:** Ringkasan kesepakatan dan bukti pengecekan *guardrail* siap diunduh.
+| Dokumen | Target Pembaca | Isi Utama |
+|---|---|---|
+| [`CONTRIBUTING.md`](./CONTRIBUTING.md) | **Developer Manusia** | Prasyarat, setup lokal dari nol, sinkronisasi `git pull`, daftar `process.env.*`, setup Resend & Google OAuth, konvensi PR, dan troubleshooting. |
+| [`AGENTS.md`](./AGENTS.md) | **AI Coding Agent** | Arsitektur `BE`/`FE`, guardrails wajib (error boundaries, Rules of Hooks, keamanan/anti-IDOR, transaksi negosiasi `FOR UPDATE`), status API vs mock, dan perintah verifikasi. |
+| [`/dokumentasi`](http://localhost:3000/dokumentasi) | **End User** | Panduan pengguna in-app untuk Brand, Kreator, Admin, notifikasi, dan FAQ. |
 
 ---
 
-## Fitur Utama
+## Arsitektur Singkat
 
-- ***Deterministic Guardrail*:** Lapisan validasi berbasis aturan di luar model bahasa untuk memastikan penawaran tidak melanggar plafon anggaran dan ketentuan komersial *brand*.
-- **Isolasi Plafon Rahasia:** Batas anggaran internal tidak diekspos ke kreator maupun ke *prompt* bebas yang rentan manipulasi (*prompt injection*).
-- ***Value-Swap Trade-Off*:** Saat permintaan harga kreator terlalu tinggi, sistem menawarkan penyesuaian *deliverables*, *usage rights*, atau *timeline* tanpa menambah kas.
-- ***HITL Approval Gate*:** Gerbang persetujuan manusia sebelum penawaran beralih menjadi kesepakatan final.
-- **Konsol `/admin` *(Rencana Integrasi)*:** Panel untuk memantau riwayat negosiasi, mengonfigurasi *guardrail*, audit log, dan *kill-switch* AI.
+- **Frontend (`FE/`)**: Next.js 16.5 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, Three.js, Recharts, `@react-oauth/google` → berjalan di `http://localhost:3000`.
+- **Backend (`BE/`)**: Express.js 5, TypeScript, PostgreSQL (`pg`), Zod, JWT, `bcryptjs`, `google-auth-library`, Gemini REST API, Resend → berjalan di `http://localhost:4000`.
 
----
-
-## Halaman Frontend yang Tersedia
-
-| Route | Deskripsi |
-| --- | --- |
-| `/` | Landing page dengan hero Three.js interaktif & parallax scroll, placeholder video demo, 4 pilar utama (ilustrasi 3D *frosted-glass*), blok keamanan editorial, 3 peran, stepper *auto-advance* 4 detik, dan footer editorial. |
-| `/masuk` | Halaman login *split-screen* dengan panel kiri Three.js gelap, toggle sandi, dan *remember switch*. |
-| `/daftar` | Halaman pendaftaran akun *brand*/agensi dengan layout *split-screen* yang seragam di semua resolusi desktop. |
-| `/tentang-kami` | Profil **Tim Izin Kompe** (Universitas Brawijaya) dan latar belakang pembuatan Limetra. |
-| `/*` (404) | Halaman *not-found* kustom bertema gelap `#090514` dengan gelombang partikel Three.js dan kartu `4 0 4`. |
+### Alur Peran Utama
+1. **Brand (`/dashboard`)**: Mengatur batas anggaran rahasia, target CPE, dan mengundang kreator lewat *magic link*.
+2. **Kreator (`/negotiate/[token]`)**: Bernegosiasi langsung tanpa login dan tanpa akses ke batas anggaran internal brand.
+3. **Human-in-the-Loop (`/dashboard/campaigns/[id]/hitl` & `/takeover`)**: Brand Manager meninjau, mengambil alih chat manual, menyetujui deal (`AGREED`), dan mengunduh kontrak PDF.
+4. **Super Admin (`/admin`)**: Mengawasi audit log lintas tenant dan *Global AI Kill-Switch*.
 
 ---
 
-## Struktur *Monorepo*
-
-```text
-Limetra/
-├── docs/
-│   └── screenshots/              # Screenshot pratinjau untuk README
-├── FE/                           # Frontend (Next.js 16 App Router + TypeScript + Tailwind CSS)
-│   ├── public/
-│   │   ├── LogoLimetra.png       # Logo utama navbar
-│   │   └── images/               # Ilustrasi 3D frosted-glass (pilar, role, flow, util) & foto tim
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── page.tsx          # Landing page utama
-│   │   │   ├── masuk/page.tsx    # Halaman login (/masuk)
-│   │   │   ├── daftar/page.tsx   # Halaman register (/daftar)
-│   │   │   ├── tentang-kami/     # Halaman profil tim (/tentang-kami)
-│   │   │   ├── not-found.tsx     # Halaman 404 kustom
-│   │   │   ├── layout.tsx        # Root layout & metadata (Plus Jakarta Sans)
-│   │   │   └── icon.png          # Favicon emblem L Limetra
-│   │   └── components/
-│   │       ├── auth/             # AuthSplitLayout (dipakai /masuk & /daftar)
-│   │       ├── hero/             # HeroThreeScene (gelombang partikel WebGL Three.js)
-│   │       └── timeline/         # VerticalStepperTimeline (auto-advance 4 detik)
-│   └── .env.example              # Contoh environment variables frontend
-├── BE/                           # Backend (Express.js 5 + TypeScript + Zod)
-│   ├── src/
-│   │   ├── index.ts              # Entry point server Express & endpoint /api/health
-│   │   ├── routes/               # Definisi route API
-│   │   ├── agents/               # Orkestrasi agen AI negosiasi
-│   │   ├── guardrails/           # Aturan deterministic guardrail finansial
-│   │   ├── tools/                # Tooling & integrasi eksternal agen
-│   │   ├── config/               # Konfigurasi aplikasi & layanan
-│   │   └── types/                # Definisi tipe TypeScript bersama
-│   └── .env.example              # Contoh environment variables backend
-├── .gitignore
-├── LICENSE
-└── README.md
-```
-
----
-
-## Tech Stack
-
-- **Frontend:** Next.js 16 (*App Router*, Turbopack), React 19, TypeScript, Tailwind CSS 4, Three.js, Lucide React
-- **Backend:** Express.js 5, TypeScript, Zod, CORS, dotenv, `tsx`
-- **Basis Data *(Rencana Integrasi)*:** PostgreSQL / Supabase
-
----
-
-## Persyaratan Sistem
-
-- **Node.js** versi LTS (disarankan v20 atau lebih baru)
-- **npm** (terpasang bersama Node.js)
-- **Git**
-
----
-
-## Environment Variables
-
-Salin masing-masing berkas contoh sebelum menjalankan aplikasi secara lokal:
-
-- **Frontend (`FE/.env.example` → `FE/.env.local`):**
-  - `NEXT_PUBLIC_API_URL` — URL dasar server *backend* (bawaan: `http://localhost:4000`)
-- **Backend (`BE/.env.example` → `BE/.env`):**
-  - `PORT` — *Port* server *backend* (bawaan: `4000`)
-  - `FRONTEND_URL` — *Origin* yang diizinkan oleh *CORS* (bawaan: `http://localhost:3000`)
-  - `DATABASE_URL` — *Connection string* PostgreSQL / Supabase
-  - `LLM_API_KEY` — Kunci API Google AI Studio (Gemini) untuk balasan agen negosiasi (jika kosong memakai template deterministik)
-  - `LLM_MODEL` — Model Gemini yang dipakai (bawaan: `gemini-3.5-flash-lite`)
-  - `RESEND_API_KEY` — Kunci API Resend untuk pengiriman *email*
-  - `RESEND_FROM` — Alamat pengirim email Resend (opsional; bawaan `Limetra <onboarding@resend.dev>`)
-  - `WEBHOOK_URL` — URL *webhook* notifikasi eksternal (belum dipakai kode)
-
----
-
-## Cara Menjalankan secara Lokal
-
-### 1. Jalankan *Backend* (`BE/`)
+## Quick Start Lokal
 
 ```bash
+# 1. Backend (http://localhost:4000)
 cd BE
 npm install
+# Salin BE/.env.example -> BE/.env dan isi DATABASE_URL, JWT_SECRET, dll.
 npm run dev
-```
 
-*Backend* berjalan di `http://localhost:4000`.
-
-### 2. Jalankan *Frontend* (`FE/`)
-
-Buka terminal baru dari *root* proyek:
-
-```bash
+# 2. Frontend (http://localhost:3000)
 cd FE
 npm install
+# Buat FE/.env.local berisi NEXT_PUBLIC_API_URL=http://localhost:4000
 npm run dev
 ```
 
-*Frontend* berjalan di `http://localhost:3000`.
+Verifikasi cepat:
+- Health check API: `GET http://localhost:4000/api/health`
+- Unit & contract tests BE: `cd BE && npm test`
+- Build verifikasi: `cd BE && npm run build` dan `cd FE && npm run build`
 
----
-
-## Verifikasi Cepat
-
-Cek *health check* backend:
-
-```bash
-curl http://localhost:4000/api/health
-```
-
-Respons yang diharapkan:
-
-```json
-{
-  "status": "ok",
-  "service": "limetra-backend",
-  "timestamp": "2026-01-01T00:00:00.000Z"
-}
-```
-
----
-
-## Kredensial Demo
-
-> *Placeholder* — akan diisi setelah autentikasi backend terhubung sebelum tahap *submission*.
-
-| Peran | Email | Password |
-| --- | --- | --- |
-| *Brand* | *(akan diisi sebelum submission)* | *(akan diisi sebelum submission)* |
-| *Super Admin* | *(akan diisi sebelum submission)* | *(akan diisi sebelum submission)* |
-
-*(Peran **Kreator** tidak memerlukan akun karena mengakses negosiasi melalui magic link.)*
+Untuk detail lengkap setup database, env var, dan integrasi Resend/Google OAuth, lihat [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 ---
 
@@ -214,13 +77,8 @@ Respons yang diharapkan:
 **Tim Izin Kompe** — D3 Teknologi Informasi, **Universitas Brawijaya** *(Tech League 2026)*
 
 | Nama | Peran | GitHub |
-| --- | --- | --- |
+|---|---|---|
 | **Mochammad Al Mizan Ya Hafidl** | Leader & Front End | [@mizanyf](https://github.com/mizanyf) |
 | **Daffa Ahmad Al Attas** | Member & Back End | [@znlumins](https://github.com/znlumins) |
 
----
-
-## Lisensi & Apresiasi
-
-- Dirilis di bawah lisensi [MIT License](./LICENSE).
-- Dikembangkan untuk **Tech League 2026** menggunakan pustaka *open-source* (Next.js, React, Tailwind CSS, Three.js, Lucide React, Express.js, TypeScript, Zod) serta alat bantu AI dalam proses perancangan, penulisan kode, aset visual, dan dokumentasi, dengan seluruh arsitektur dan validasi akhir tetap ditinjau secara manual oleh tim pengembang.
+Dirilis di bawah lisensi [MIT License](./LICENSE).
