@@ -17,7 +17,9 @@ router.use(requireAuth, requireRole("brand"));
 
 async function getOwnedNegotiation(negId: string, userId: number) {
   const res = await pool.query(
-    `SELECT n.*, c.user_id, c.title AS campaign_title, c.deliverables, c.usage_rights_days, u.brand_name
+    `SELECT n.*, c.user_id, c.title AS campaign_title,
+            CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables,
+            c.usage_rights_days, u.brand_name
      FROM negotiations n
      JOIN campaigns c ON c.id = n.campaign_id
      JOIN users u ON u.id = c.user_id
@@ -36,7 +38,9 @@ async function getOwnedNegotiationForUpdate(
   userId: number
 ) {
   const res = await client.query(
-    `SELECT n.*, c.user_id, c.title AS campaign_title, c.deliverables, c.usage_rights_days, c.notify_hitl, u.brand_name
+    `SELECT n.*, c.user_id, c.title AS campaign_title,
+            CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables,
+            c.usage_rights_days, c.notify_hitl, u.brand_name
      FROM negotiations n
      JOIN campaigns c ON c.id = n.campaign_id
      JOIN users u ON u.id = c.user_id

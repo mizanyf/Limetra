@@ -63,7 +63,7 @@ router.get("/:token", async (req: Request, res: Response) => {
          n.id, n.status, n.creator_handle, n.public_avg_engagement,
          n.creator_asked_amount, n.current_offer_amount, n.trade_off_applied,
          n.updated_at,
-         c.title AS campaign_title, c.deliverables, c.usage_rights_days,
+         c.title AS campaign_title, CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables, c.usage_rights_days,
          c.trade_off_rules, c.allow_non_cash_tradeoff,
          u.brand_name
        FROM negotiations n
@@ -152,16 +152,34 @@ router.post("/:token/start", counterRateLimiter, async (req: Request, res: Respo
     await client.query("BEGIN");
 
     const result = await client.query(
-      `SELECT id, campaign_id, creator_handle, status
-       FROM negotiations
-       WHERE token = $1
-       FOR UPDATE`,
+      `SELECT n.id, n.campaign_id, n.creator_handle, n.status,
+              c.status AS campaign_status, c.manual_takeover_active
+       FROM negotiations n
+       JOIN campaigns c ON c.id = n.campaign_id
+       WHERE n.token = $1
+       FOR UPDATE OF n`,
       [token]
     );
     const row = result.rows[0];
     if (!row) {
       await client.query("ROLLBACK");
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan atau sudah tidak berlaku." });
+      return;
+    }
+
+    if (row.campaign_status && row.campaign_status !== "ACTIVE") {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Kampanye sedang berstatus ${row.campaign_status} dan tidak menerima sesi baru.`,
+      });
+      return;
+    }
+
+    if (row.manual_takeover_active) {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: "Sesi negosiasi sedang diambil alih manual oleh tim brand.",
+      });
       return;
     }
 
@@ -206,42 +224,6 @@ router.post("/:token/start", counterRateLimiter, async (req: Request, res: Respo
 
     await client.query("COMMIT");
 
-    void (async () => {
-      try {
-        const brandRes = await pool.query(
-          `SELECT u.id, u.email FROM users u JOIN campaigns c ON c.user_id = u.id WHERE c.id = $1`,
-          [row.campaign_id]
-        );
-        const brandUser = brandRes.rows[0];
-        if (brandUser) {
-          if (row.notify_hitl !== false) {
-            const safeHandle = escapeHtml(String(row.creator_handle));
-            const safeTitle = escapeHtml(String(row.campaign_title || ""));
-            await sendEmailViaResend({
-              to: brandUser.email,
-              subject: `Menunggu Persetujuan HITL - ${row.campaign_title || "Kampanye"}`,
-              html: `
-                <div style="font-family: Arial, sans-serif; color: #090514; max-width: 480px; margin: 0 auto;">
-                  <h2 style="margin-bottom: 8px;">Kreator Menerima Usulan Negosiasi</h2>
-                  <p style="color: #475569; font-size: 14px;">Kreator <strong>${safeHandle}</strong> menyetujui usulan untuk kampanye <strong>${safeTitle}</strong> senilai <strong>${formatIdr(Number(row.current_offer_amount))}</strong>.</p>
-                  <p style="color: #64748B; font-size: 12px;">Masuk ke dashboard Limetra untuk meninjau dan menyetujui kontrak akhir.</p>
-                </div>
-              `,
-            }).catch(() => {});
-          }
-          await createNotification({
-            userId: brandUser.id,
-            title: "Menunggu Persetujuan Akhir",
-            message: `${row.creator_handle} menerima usulan ${formatIdr(Number(row.current_offer_amount))} untuk ${row.campaign_title || "kampanye"}.`,
-            type: "INFO",
-            link: `/dashboard/campaigns/${row.campaign_id}/hitl`,
-          });
-        }
-      } catch (err) {
-        console.error("Tradeoff notification error:", err);
-      }
-    })();
-
     res.status(200).json({ status: "NEGOTIATING" });
   } catch (err) {
     await client?.query("ROLLBACK").catch(() => {});
@@ -266,7 +248,7 @@ router.post(
   }
 
   if (await isKillSwitchEnabled()) {
-    res.status(423).json({
+    res.status(503).json({
       error: KILL_SWITCH_ERROR,
     });
     return;
@@ -280,7 +262,8 @@ router.post(
          n.id, n.campaign_id, n.creator_handle, n.status,
          n.public_avg_engagement, n.rounds_used, n.brief,
          c.secret_ceiling, c.target_cpe, c.max_rounds,
-         c.title AS campaign_title, c.deliverables,
+         c.title AS campaign_title, c.status AS campaign_status,
+         CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables,
          c.allow_non_cash_tradeoff, c.trade_off_rules, c.auto_escalate_above_percent,
          c.manual_takeover_active, c.notify_hitl, c.notify_escalation
        FROM negotiations n
@@ -292,6 +275,13 @@ router.post(
     const snap = snapRes.rows[0];
     if (!snap) {
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
+      return;
+    }
+
+    if (snap.campaign_status && snap.campaign_status !== "ACTIVE") {
+      res.status(409).json({
+        error: `Kampanye sedang berstatus ${snap.campaign_status} dan tidak dapat menerima penawaran baru.`,
+      });
       return;
     }
 
@@ -558,7 +548,8 @@ router.post("/:token/tradeoff", counterRateLimiter, async (req: Request, res: Re
 
     const result = await client.query(
       `SELECT n.id, n.campaign_id, n.creator_handle, n.status, n.current_offer_amount,
-              c.trade_off_rules, c.title AS campaign_title, c.notify_hitl
+              c.trade_off_rules, c.title AS campaign_title, c.notify_hitl,
+              c.status AS campaign_status, c.manual_takeover_active
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id
        WHERE n.token = $1
@@ -570,6 +561,22 @@ router.post("/:token/tradeoff", counterRateLimiter, async (req: Request, res: Re
     if (!row) {
       await client.query("ROLLBACK");
       res.status(404).json({ error: "Tautan negosiasi tidak ditemukan." });
+      return;
+    }
+
+    if (row.campaign_status && row.campaign_status !== "ACTIVE") {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: `Kampanye sedang berstatus ${row.campaign_status} dan tidak dapat menerima persetujuan trade-off.`,
+      });
+      return;
+    }
+
+    if (row.manual_takeover_active) {
+      await client.query("ROLLBACK");
+      res.status(409).json({
+        error: "Sesi negosiasi sedang diambil alih manual oleh tim brand.",
+      });
       return;
     }
 
@@ -680,7 +687,7 @@ router.get("/:token/contract", async (req: Request, res: Response) => {
       `SELECT
          n.id, n.status, n.creator_handle, n.current_offer_amount,
          n.trade_off_applied, n.approved_at,
-         c.title AS campaign_title, c.deliverables, c.usage_rights_days,
+         c.title AS campaign_title, CASE WHEN n.deliverables IS NOT NULL AND jsonb_typeof(n.deliverables) = 'array' AND jsonb_array_length(n.deliverables) > 0 THEN n.deliverables ELSE c.deliverables END AS deliverables, c.usage_rights_days,
          u.brand_name
        FROM negotiations n
        JOIN campaigns c ON c.id = n.campaign_id

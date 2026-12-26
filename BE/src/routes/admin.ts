@@ -22,7 +22,9 @@ const kolSchema = z.object({
   maxLimit: z.number().positive(),
 });
 
-const kolPatchSchema = kolSchema.partial();
+const kolPatchSchema = kolSchema.partial().extend({
+  calibrationStatus: z.enum(["TERKALIBRASI", "ANOMALI ER"]).optional(),
+});
 
 router.get("/ops/status", async (_req: AuthenticatedRequest, res: Response) => {
   try {
@@ -167,6 +169,8 @@ router.get("/kols", async (_req: AuthenticatedRequest, res: Response) => {
         publicAvgEngagement: Number(k.public_avg_engagement),
         referenceRate: Number(k.reference_rate),
         maxLimit: Number(k.max_limit),
+        calibrationStatus:
+          k.calibration_status === "ANOMALI ER" ? "ANOMALI ER" : "TERKALIBRASI",
         createdAt: k.created_at,
       })),
     });
@@ -231,8 +235,9 @@ router.patch("/kols/:id", async (req: AuthenticatedRequest, res: Response) => {
            public_avg_engagement = COALESCE($3, public_avg_engagement),
            reference_rate = COALESCE($4, reference_rate),
            max_limit = COALESCE($5, max_limit),
+           calibration_status = COALESCE($6, calibration_status),
            updated_at = NOW()
-       WHERE id = $6
+       WHERE id = $7
        RETURNING *`,
       [
         handle,
@@ -240,6 +245,7 @@ router.patch("/kols/:id", async (req: AuthenticatedRequest, res: Response) => {
         d.publicAvgEngagement ?? null,
         d.referenceRate !== undefined ? Math.round(d.referenceRate) : null,
         d.maxLimit !== undefined ? Math.round(d.maxLimit) : null,
+        d.calibrationStatus ?? null,
         String(req.params.id),
       ]
     );
@@ -256,6 +262,8 @@ router.patch("/kols/:id", async (req: AuthenticatedRequest, res: Response) => {
         publicAvgEngagement: Number(k.public_avg_engagement),
         referenceRate: Number(k.reference_rate),
         maxLimit: Number(k.max_limit),
+        calibrationStatus:
+          k.calibration_status === "ANOMALI ER" ? "ANOMALI ER" : "TERKALIBRASI",
       },
     });
   } catch (err) {

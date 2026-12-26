@@ -372,6 +372,13 @@ router.post("/:id/negotiations", async (req: AuthenticatedRequest, res: Response
       return;
     }
 
+    if (check.row.status && check.row.status !== "ACTIVE") {
+      res.status(409).json({
+        error: `Kampanye berstatus ${check.row.status} tidak dapat mengundang kreator baru.`,
+      });
+      return;
+    }
+
     const negId = makeId("neg");
     const token = crypto.randomBytes(18).toString("base64url");
     const handle = parsed.data.creatorHandle.startsWith("@")

@@ -127,9 +127,11 @@ export async function initDatabase(): Promise<void> {
       public_avg_engagement INTEGER NOT NULL CHECK (public_avg_engagement >= 0),
       reference_rate BIGINT NOT NULL CHECK (reference_rate > 0),
       max_limit BIGINT NOT NULL CHECK (max_limit > 0),
+      calibration_status VARCHAR(24) NOT NULL DEFAULT 'TERKALIBRASI',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE master_kols ADD COLUMN IF NOT EXISTS calibration_status VARCHAR(24) NOT NULL DEFAULT 'TERKALIBRASI';
 
     CREATE TABLE IF NOT EXISTS password_reset_codes (
       id SERIAL PRIMARY KEY,
