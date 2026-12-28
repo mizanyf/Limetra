@@ -1,0 +1,50 @@
+zerops:
+  - setup: be
+    build:
+      base: nodejs@22
+      buildCommands:
+        - cd BE && npm ci && npm run build
+      deployFiles:
+        - BE/dist
+        - BE/package.json
+        - BE/node_modules
+      cache:
+        - BE/node_modules
+    run:
+      base: nodejs@22
+      ports:
+        - port: 4000
+          httpSupport: true
+      envVariables:
+        NODE_ENV: production
+        PORT: 4000
+        FRONTEND_URL: https://fe-3e33-3000.prg1.zerops.app
+        DATABASE_URL: ${db_connectionString}
+      start: npm --prefix BE start
+
+  - setup: fe
+    build:
+      base: nodejs@22
+      envVariables:
+        NEXT_PUBLIC_API_URL: https://be-3e33-4000.prg1.zerops.app
+      buildCommands:
+        - cd FE && npm ci && npm run build
+      deployFiles:
+        - FE/.next
+        - FE/public
+        - FE/package.json
+        - FE/next.config.ts
+        - FE/node_modules
+      cache:
+        - FE/node_modules
+        - FE/.next/cache
+    run:
+      base: nodejs@22
+      ports:
+        - port: 3000
+          httpSupport: true
+      envVariables:
+        NODE_ENV: production
+        PORT: 3000
+        NEXT_PUBLIC_API_URL: https://be-3e33-4000.prg1.zerops.app
+      start: npm --prefix FE start

@@ -1,0 +1,18 @@
+project:
+  name: limetra
+
+services:
+  - hostname: db
+    type: postgresql@17
+    mode: NON_HA
+    priority: 1
+
+  - hostname: be
+    type: nodejs@22
+    minContainers: 1
+    enableSubdomainAccess: true
+
+  - hostname: fe
+    type: nodejs@22
+    minContainers: 1
+    enableSubdomainAccess: true
