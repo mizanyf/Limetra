@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import AuthSplitLayout from '@/components/auth/AuthSplitLayout';
 
 export const metadata: Metadata = {
-  title: 'Daftar | Limetra',
+  title: 'Daftar',
   description: 'Buat akun Limetra untuk mulai menegosiasikan harga kreator sesuai anggaran.',
 };
 

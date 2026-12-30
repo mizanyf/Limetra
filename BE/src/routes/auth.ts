@@ -665,7 +665,13 @@ router.post("/change-password", authRateLimiter, requireAuth, async (req: Authen
   }
 });
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+let cachedGoogleClient: OAuth2Client | null = null;
+function getGoogleClient(): OAuth2Client {
+  if (!cachedGoogleClient) {
+    cachedGoogleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+  }
+  return cachedGoogleClient;
+}
 
 const googleAuthSchema = z.object({
   credential: z.string().trim().min(1, "Token Google tidak tersedia."),
@@ -685,7 +691,7 @@ router.post("/google", authRateLimiter, async (req: Request, res: Response) => {
   const { credential } = parsed.data;
 
   try {
-    const ticket = await googleClient.verifyIdToken({
+    const ticket = await getGoogleClient().verifyIdToken({
       idToken: credential,
       audience: process.env.GOOGLE_CLIENT_ID,
     });

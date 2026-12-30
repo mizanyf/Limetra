@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import AuthSplitLayout from '@/components/auth/AuthSplitLayout';
 
 export const metadata: Metadata = {
-  title: 'Masuk | Limetra',
+  title: 'Masuk',
   description: 'Masuk ke dashboard Limetra untuk mengelola negosiasi rate card kreator.',
 };
 

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { Eye, EyeOff } from 'lucide-react';
 import HeroThreeScene from '@/components/hero/HeroThreeScene';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, setFrontendAuthCookie } from '@/lib/api';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { GoogleLogin } from '@react-oauth/google';
 
@@ -94,6 +94,7 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
         if (!active || !res.ok) return;
         const data = await res.json();
         if (data?.user?.role) {
+          setFrontendAuthCookie(stored, Boolean(localStorage.getItem('limetra_token')));
           const nextParam = new URLSearchParams(window.location.search).get('next');
           router.replace(getRoleDestination(data.user.role, nextParam));
         }
@@ -132,9 +133,11 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
         if (isLogin && !remember) {
           sessionStorage.setItem('limetra_token', data.token);
           localStorage.removeItem('limetra_token');
+          setFrontendAuthCookie(data.token, false);
         } else {
           localStorage.setItem('limetra_token', data.token);
           sessionStorage.removeItem('limetra_token');
+          setFrontendAuthCookie(data.token, true);
         }
       }
 
@@ -389,6 +392,10 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 
           {googleClientId && (
             <GoogleLoginButton
+              onStart={() => {
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
               onError={(msg) =>
                 setErrorMsg(msg || "Login dengan Google gagal. Silakan coba kembali.")
               }
@@ -419,10 +426,12 @@ export default function AuthSplitLayout({ mode }: AuthSplitLayoutProps) {
 }
 
 function GoogleLoginButton({
+  onStart,
   onError,
   loading,
   isLogin,
 }: {
+  onStart: () => void;
   onError: (message?: string) => void;
   loading: boolean;
   isLogin: boolean;
@@ -435,6 +444,7 @@ function GoogleLoginButton({
       onError("Token Google tidak tersedia.");
       return;
     }
+    onStart();
     setSubmitting(true);
     try {
       const res = await apiFetch("/api/auth/google", {
@@ -449,6 +459,7 @@ function GoogleLoginButton({
       if (data.token) {
         localStorage.setItem("limetra_token", data.token);
         sessionStorage.removeItem("limetra_token");
+        setFrontendAuthCookie(data.token, true);
       }
       const nextParam = new URLSearchParams(window.location.search).get("next");
       const destination = getRoleDestination(data.user.role, nextParam);
@@ -462,7 +473,7 @@ function GoogleLoginButton({
   }
 
   return (
-    <div className={`flex justify-center ${loading || submitting ? "opacity-60 pointer-events-none" : ""}`}>
+    <div className={`flex justify-center max-w-full overflow-hidden ${loading || submitting ? "opacity-60 pointer-events-none" : ""}`}>
       <GoogleLogin
         onSuccess={(credentialResponse) => {
           void handleGoogleSuccess(credentialResponse.credential);

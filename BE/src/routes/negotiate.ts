@@ -284,7 +284,7 @@ router.post(
     // 1. Read snapshot without holding a row lock during external LLM HTTP call
     const snapRes = await pool.query(
       `SELECT
-         n.id, n.campaign_id, n.creator_name, n.creator_handle, n.status,
+         n.id, n.campaign_id, n.creator_handle, n.status,
          n.creator_asked_amount, n.current_offer_amount,
          n.public_avg_engagement, n.rounds_used, n.brief,
          c.user_id AS brand_user_id, c.secret_ceiling, c.target_cpe, c.max_rounds,
@@ -328,8 +328,8 @@ router.post(
         void createNotification({
           userId: snap.brand_user_id,
           type: "NEW_MESSAGE",
-          title: `Pesan Baru dari ${snap.creator_name || snap.creator_handle}`,
-          message: `${snap.creator_name || snap.creator_handle} membalas pesan di ruang takeover manual.`,
+          title: `Pesan Baru dari ${snap.creator_handle}`,
+          message: `${snap.creator_handle} membalas pesan di ruang takeover manual.`,
           link: `/dashboard/campaigns/${snap.campaign_id}/takeover`,
         }).catch(() => {});
       }

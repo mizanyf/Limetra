@@ -9,8 +9,20 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is not configured in BE/.env");
 }
 
+const requiresSsl =
+  /sslmode=require/i.test(databaseUrl) ||
+  process.env.PGSSLMODE === "require";
+
 export const pool = new Pool({
   connectionString: databaseUrl,
+  max: 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+  ...(requiresSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+});
+
+pool.on("error", (err) => {
+  console.error("[Limetra DB] Unexpected idle PostgreSQL client error:", err.message);
 });
 
 export async function initDatabase(): Promise<void> {

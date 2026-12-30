@@ -9,10 +9,30 @@ export function getStoredToken(): string | null {
   );
 }
 
+export function setFrontendAuthCookie(token: string, remember = true): void {
+  if (typeof document === "undefined") return;
+  const secure =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "; Secure"
+      : "";
+  const maxAge = remember ? "; Max-Age=2592000" : "";
+  document.cookie = `limetra_token=${encodeURIComponent(token)}; Path=/; SameSite=Lax${secure}${maxAge}`;
+}
+
+export function clearFrontendAuthCookie(): void {
+  if (typeof document === "undefined") return;
+  const secure =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "; Secure"
+      : "";
+  document.cookie = `limetra_token=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+}
+
 export function clearStoredToken(): void {
   if (typeof window === "undefined") return;
   localStorage.removeItem("limetra_token");
   sessionStorage.removeItem("limetra_token");
+  clearFrontendAuthCookie();
 }
 
 export function handleUnauthorized(
