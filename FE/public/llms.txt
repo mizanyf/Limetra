@@ -1,0 +1,21 @@
+# Limetra
+
+> Platform negosiasi rate card kreator berbasis deterministic financial guardrail dan Human-in-the-Loop (HITL) untuk melindungi batas anggaran brand secara otomatis.
+
+Limetra membantu tim brand menegosiasikan rate card kreator melalui agen AI yang setiap batas harga, kalkulasi penawaran, dan eskalasinya dikendalikan oleh aturan deterministik di backend. Keputusan akhir selalu berada di tangan manusia melalui persetujuan manual (HITL) sebelum kontrak kesepakatan diterbitkan.
+
+## Halaman Publik
+
+- [Beranda](/) — Ringkasan arsitektur, pilar keamanan, peran pengguna, dan alur kerja Limetra.
+- [Dokumentasi](/dokumentasi) — Panduan penggunaan untuk pendaftaran, pembuatan kampanye, negosiasi kreator, notifikasi, HITL, takeover, dan troubleshooting.
+- [Tentang Kami](/tentang-kami) — Profil platform dan tim pengembang Limetra.
+- [Masuk](/masuk) — Halaman login untuk akun Brand dan Super Admin.
+- [Daftar](/daftar) — Halaman pendaftaran akun Brand baru.
+
+## Fitur Utama
+
+- **Isolasi Anggaran Rahasia**: Plafon maksimal (`secret_ceiling`) dan target CPE disimpan di backend serta tidak pernah dikirim ke portal kreator.
+- **Guardrail Deterministik**: Evaluasi penawaran, counter-offer, kompensasi tambahan (trade-off), dan eskalasi dihitung secara deterministik di luar LLM.
+- **Human-in-the-Loop (HITL) & Takeover**: Brand meninjau, menyetujui, meminta revisi, menolak, atau mengambil alih percakapan secara langsung sebelum deal sah.
+- **Portal Negosiasi Kreator**: Kreator bernegosiasi melalui tautan unik tanpa perlu login.
+- **Kontrak PDF & Audit Log**: Pembuatan dokumen kesepakatan PDF otomatis (atau unggah kontrak PDF kustom oleh Brand) dan pencatatan audit lengkap.
