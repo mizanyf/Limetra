@@ -27,6 +27,7 @@ zerops:
       base: nodejs@22
       envVariables:
         NEXT_PUBLIC_API_URL: https://be-3e33-4000.prg1.zerops.app
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${fe_NEXT_PUBLIC_GOOGLE_CLIENT_ID}
       buildCommands:
         - cd FE && npm ci && npm run build
       deployFiles:
