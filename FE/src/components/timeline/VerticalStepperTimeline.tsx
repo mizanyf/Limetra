@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import gsap from 'gsap';
 
 interface Step {
@@ -224,13 +225,15 @@ export default function VerticalStepperTimeline() {
                       </p>
                       <div className="bg-white rounded-2xl p-6 border border-slate-100 mt-auto">
                         <div className="flex items-center justify-center h-52 sm:h-60">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={`/images/flow-${step.id}-${
                               step.id === 1 ? 'negotiating' : step.id === 2 ? 'approval' : step.id === 3 ? 'agreed' : 'audit-pdf'
                             }.png`}
                             alt={step.title}
-                            className="max-h-full max-w-full object-contain"
+                            width={1024}
+                            height={1024}
+                            sizes="(max-width: 768px) 80vw, 320px"
+                            className="max-h-full max-w-full w-auto h-auto object-contain"
                           />
                         </div>
                       </div>
@@ -257,10 +260,12 @@ export default function VerticalStepperTimeline() {
           ].map((item, idx) => (
             <div key={idx} className="p-6 flex items-center gap-5">
               <div className="w-14 h-14 shrink-0 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden p-1.5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src={item.img}
                   alt={item.title}
+                  width={1024}
+                  height={1024}
+                  sizes="56px"
                   className="w-full h-full object-contain"
                 />
               </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Menu, Play, X } from 'lucide-react';
@@ -200,10 +201,13 @@ export default function LandingPage() {
             aria-label="Limetra"
             className="inline-flex h-12 md:h-14 items-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2DD4BF]"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <Image
               src="/LogoLimetra.png"
               alt="Limetra"
+              width={1344}
+              height={756}
+              priority
+              sizes="160px"
               className="h-[72px] md:h-[88px] w-auto max-w-none shrink-0 object-contain"
             />
           </a>
@@ -471,10 +475,12 @@ export default function LandingPage() {
                   className="gsap-fitur-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-square overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <Image
                       src={item.img}
                       alt={item.title}
+                      width={1024}
+                      height={1024}
+                      sizes="(max-width: 768px) 80vw, (max-width: 1024px) 40vw, 260px"
                       className={`w-full h-full object-contain ${item.imgScale}`}
                     />
                   </div>
@@ -621,10 +627,12 @@ export default function LandingPage() {
                   className="gsap-peran-card rounded-2xl border border-slate-200 overflow-hidden bg-white hover:border-slate-300 transition-colors"
                 >
                   <div className="aspect-[4/3] overflow-hidden bg-white p-6 flex items-center justify-center border-b border-slate-100">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <Image
                       src={item.img}
                       alt={item.title}
+                      width={1024}
+                      height={1024}
+                      sizes="(max-width: 768px) 80vw, 340px"
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -665,10 +673,12 @@ export default function LandingPage() {
                 aria-hidden="true"
                 className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-gradient-to-br from-[#8B5CF6] via-[#67E8F9] to-[#2DD4BF] p-1.5"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src="/images/limetra-l-white.png"
                   alt=""
+                  width={512}
+                  height={512}
+                  sizes="36px"
                   className="h-full w-full object-contain translate-x-[1px] -translate-y-[0.5px]"
                 />
               </div>
