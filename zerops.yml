@@ -18,7 +18,7 @@ zerops:
       envVariables:
         NODE_ENV: production
         PORT: 4000
-        FRONTEND_URL: https://fe-3e33-3000.prg1.zerops.app
+        FRONTEND_URL: https://limetra.web.id,https://fe-3e33-3000.prg1.zerops.app
         DATABASE_URL: ${db_connectionString}
       start: npm --prefix BE start
 
@@ -26,7 +26,7 @@ zerops:
     build:
       base: nodejs@22
       envVariables:
-        NEXT_PUBLIC_API_URL: https://be-3e33-4000.prg1.zerops.app
+        NEXT_PUBLIC_API_URL: https://api.limetra.web.id
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${fe_NEXT_PUBLIC_GOOGLE_CLIENT_ID}
       buildCommands:
         - cd FE && npm ci && npm run build
@@ -47,5 +47,5 @@ zerops:
       envVariables:
         NODE_ENV: production
         PORT: 3000
-        NEXT_PUBLIC_API_URL: https://be-3e33-4000.prg1.zerops.app
+        NEXT_PUBLIC_API_URL: https://api.limetra.web.id
       start: npm --prefix FE start

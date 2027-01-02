@@ -11,10 +11,10 @@
   - **Daffa Ahmad Al Attas** (`243140701111001`) — *Backend Engineer*, *AI & Guardrail Architect* ([@znlumins](https://github.com/znlumins))
 
 ### Tautan Cepat (*Quick Links*)
-- **Live Application (Frontend):** https://fe-3e33-3000.prg1.zerops.app
-- **Halaman Masuk (Brand & Super Admin):** https://fe-3e33-3000.prg1.zerops.app/masuk
-- **Demo *Magic Link* Kreator (Aktif / `NEGOTIATING`):** https://fe-3e33-3000.prg1.zerops.app/negotiate/sample-bima
-- **Backend API Health Check:** https://be-3e33-4000.prg1.zerops.app/api/health
+- **Live Application (Frontend):** https://limetra.web.id
+- **Halaman Masuk (Brand & Super Admin):** https://limetra.web.id/masuk
+- **Demo *Magic Link* Kreator (Aktif / `NEGOTIATING`):** https://limetra.web.id/negotiate/sample-bima
+- **Backend API Health Check:** https://api.limetra.web.id/api/health
 - **Struktur Monorepo:** [`FE/`](./FE) (Next.js 16) dan [`BE/`](./BE) (Express.js 5 + PostgreSQL 17)
 
 ---
@@ -163,7 +163,7 @@ cd FE && npx tsc --noEmit && npm run lint && npm run build
 
 ## 6. Usage Example (*Smoke Test* Cepat 2–3 Menit untuk Dewan Juri)
 
-Panduan ringkas berikut dapat dicoba langsung pada *live deployment* (`https://fe-3e33-3000.prg1.zerops.app`):
+Panduan ringkas berikut dapat dicoba langsung pada *live deployment* (`https://limetra.web.id`):
 
 1. **Portal Brand — Setup & Undang Kreator:**
    - Buka `/masuk`, login menggunakan akun **Brand Manager** demo.
@@ -188,15 +188,15 @@ Seluruh akun, kampanye, metrik kreator, dan sesi negosiasi di bawah ini merupaka
 
 | Peran | Halaman Akses | Email | Kata Sandi |
 | :--- | :--- | :--- | :--- |
-| **Brand Manager** | `https://fe-3e33-3000.prg1.zerops.app/masuk` | `brand@limetra.id` | `limetra123` |
-| **Super Admin (AI Ops)** | `https://fe-3e33-3000.prg1.zerops.app/masuk` | `admin@limetra.id` | `admin123` |
+| **Brand Manager** | `https://limetra.web.id/masuk` | `brand@limetra.id` | `limetra123` |
+| **Super Admin (AI Ops)** | `https://limetra.web.id/masuk` | `admin@limetra.id` | `admin123` |
 
 ### Tautan Sampel *Magic Link* Kreator (Tanpa Login)
 | Status Sesi | Kreator Sampel | Tautan Langsung |
 | :--- | :--- | :--- |
-| `NEGOTIATING` (Aktif tawar-menawar) | `@bimasakti.fit` | https://fe-3e33-3000.prg1.zerops.app/negotiate/sample-bima |
-| `PENDING_APPROVAL` (Menunggu HITL) | `@nindya.daily` | https://fe-3e33-3000.prg1.zerops.app/negotiate/sample-nindya |
-| `AGREED` (Kontrak PDF siap unduh) | `@raka.tech` | https://fe-3e33-3000.prg1.zerops.app/negotiate/sample-raka |
+| `NEGOTIATING` (Aktif tawar-menawar) | `@bimasakti.fit` | https://limetra.web.id/negotiate/sample-bima |
+| `PENDING_APPROVAL` (Menunggu HITL) | `@nindya.daily` | https://limetra.web.id/negotiate/sample-nindya |
+| `AGREED` (Kontrak PDF siap unduh) | `@raka.tech` | https://limetra.web.id/negotiate/sample-raka |
 
 ---
 
